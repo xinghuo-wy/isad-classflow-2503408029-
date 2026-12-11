@@ -669,6 +669,7 @@
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "liveRetry"){ state.live.fails = 0; startLiveSync(); setTimeout(refreshLiveStatus, 200); }
+      else if(a === "exportStats") exportStatsCsv();
       else if(a === "save") openUploadModal();
       else if(a === "archiveOpen") openArchivePanel();
       else if(a === "archiveCommit") commitArchive();
@@ -1545,24 +1546,25 @@
       }
 
       var foot = (s.total
-        ? '<button type="button" class="cf-btn" data-export-stats="1">导出 CSV</button>'
-        : '<button type="button" class="cf-btn" data-export-stats="1" disabled>导出 CSV</button>') +
+        ? '<button type="button" class="cf-btn" data-cf-modal="exportStats">导出 CSV</button>'
+        : '<button type="button" class="cf-btn" data-cf-modal="exportStats" disabled>导出 CSV</button>') +
         '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
       openModal("答题统计", body, foot);
-      var m = state.modal;
-      m.querySelector(".cf-modal-body").addEventListener("click", function(e){
-        if(e.target && e.target.getAttribute && e.target.getAttribute("data-export-stats")){
-          exportStatsCsv();
-        }
-      });
     }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
   }
   function exportStatsCsv(){
     if(!lastStats){ toast("暂无可导出的统计", "warn"); return; }
     var name = "答题统计-" + (lastStats.room || "room") + "-Q" + lastStats.qid + ".csv";
     var text = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
-    if(downloadTextFile(name, text, "text/csv;charset=utf-8")) toast("已导出 " + name);
-    else toast("导出失败，请检查浏览器下载权限", "warn");
+    if(downloadTextFile(name, text, "text/csv;charset=utf-8")){ toast("已导出 " + name); return; }
+    /* 下载被拦截时退化为可复制的文本框，避免「点了没反应」 */
+    openModal("导出 CSV",
+      '<p class="cf-sub">浏览器拦截了自动下载。请全选下方文本，粘贴到 Excel 或另存为 <code>.csv</code>。</p>' +
+      '<textarea class="cf-field" id="cfCsvText" rows="12" readonly spellcheck="false">' + esc(text) + "</textarea>",
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+    var box = byId("cfCsvText");
+    if(box){ box.focus(); box.select(); }
+    toast("已生成 CSV 文本，可直接复制", "warn");
   }
   function openStudentPanel(id){
     var body =

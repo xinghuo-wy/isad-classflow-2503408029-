@@ -90,6 +90,14 @@
 - **验证**：`node --check classflow.js`；`node tools/run-tests.js`（Node 101 项 + 浏览器 51 项，失败 0）；`curl` 校验自建服务对 html/js/jpg 的 MIME 与 404 行为。
 - **结果**：无环境依赖；`05-实施成果/自测结果.md` 自动生成，含时间戳与复算命令。
 
+## 11. 本次提交 fix：统计页「导出 CSV」点击无响应
+
+- **改动文件**：`classflow.js`、`06-测试报告.md`
+- **为什么改**：导出按钮位于 `.cf-modal-foot`，但点击监听挂在 `.cf-modal-body`，且 `wireFoot()` 只分发 `[data-cf-modal]` 属性，导致按钮无人接管（缺陷 D-05）。
+- **关键实现**：按钮改走 `data-cf-modal="exportStats"`，在 `wireFoot()` 中统一分发；`exportStatsCsv()` 增加「下载被浏览器拦截 → 弹出可复制文本框」兜底，避免静默失败。
+- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（101 + 51 项全通过）；浏览器点击后出现「已导出」提示或复制弹窗。
+- **结果**：导出可用，且在受限环境下仍有可复制的兜底路径。
+
 ---
 
 ## 附：一键回归
