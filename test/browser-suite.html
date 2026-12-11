@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClassFlow · 浏览器自测</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  body{margin:0;background:#f6f8f9}
+  .wrap{max-width:960px;margin:0 auto;padding:28px 20px 80px}
+  h1{font-size:20px;margin:0 0 6px}
+  .sub{color:#5b6b73;font-size:13px;line-height:1.7;margin:0 0 16px}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+  .env{background:#fff;border:1px solid #dde5e8;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.9;color:#4a5a62;margin-bottom:14px}
+  .env b{color:#1F6B5C}
+  .sum{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px}
+  .pill{border-radius:999px;padding:5px 14px;font-size:13px;font-weight:600}
+  .pill.ok{background:#e7f4f0;color:#1F6B5C;border:1px solid #8fcfc0}
+  .pill.bad{background:#fdecec;color:#8a3b31;border:1px solid #e2b3ad}
+  .pill.idle{background:#f2f5f6;color:#5b6b73;border:1px solid #dde5e8}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #dde5e8;border-radius:10px;overflow:hidden;font-size:12.5px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid #eef2f4;vertical-align:top}
+  th{background:#f7fafb;font-weight:600;color:#3c4a52}
+  tr:last-child td{border-bottom:0}
+  td.no{color:#8a3b31;font-weight:600}
+  td.yes{color:#1F6B5C;font-weight:600}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#5b6b73;word-break:break-all}
+  .hint{font-size:12.5px;color:#5b6b73;line-height:1.8;margin-top:14px}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>ClassFlow · 浏览器自测</h1>
+  <p class="sub">点一下「运行自测」，页面会直接调用 <code>window.ClassFlow</code> 暴露的纯函数（哈希、脱敏、名单校验、统计口径、归档组装、消息去重），把结果显示在下表。<b>不需要安装 Node、Python 或任何服务</b>，双击本文件即可运行。</p>
+
+  <div class="env" id="env">正在检测运行环境…</div>
+
+  <div class="bar">
+    <button type="button" class="cf-btn" id="run">运行自测</button>
+    <button type="button" class="cf-btn ghost" id="exportMd">导出结果（Markdown）</button>
+    <a class="cf-btn ghost" href="../demo.html" style="text-decoration:none;display:inline-block">返回演示台</a>
+  </div>
+
+  <div class="sum" id="sum"><span class="pill idle">尚未运行</span></div>
+  <div id="tableBox"></div>
+
+  <p class="hint">
+    说明：本页是「人人可跑」的抽检版本，覆盖四个模块的核心断言；完整 101 项断言仍由 <code>test/*.test.js</code> 在 Node 下执行。
+    导出得到的 Markdown 表格可直接粘贴进 <code>06-测试报告.md</code> 的「执行记录」一节。
+  </p>
+</main>
+
+<script src="../classflow.js"></script>
+<script src="suite.js"></script>
+<script>
+(function(){
+  "use strict";
+  var last = null;
+  var envBox = document.getElementById("env");
+  var supportsFs = !!(window.showDirectoryPicker);
+  var proto = location.protocol === "file:" ? "file://（直接双击打开）" : location.protocol.replace(":", "") + "//" + location.host;
+  var storageOk = (function(){ try { localStorage.setItem("__t","1"); localStorage.removeItem("__t"); return true; } catch(e){ return false; } })();
+  var cloudLoaded = !!window.ClassFlowCloud;
+  envBox.innerHTML =
+    "运行环境：<b>" + proto + "</b> · 本机存储" + (storageOk ? "可用" : "不可用") +
+    " · 目录写入（File System Access）" + (supportsFs ? "支持" : "不支持，将改用下载归档包") +
+    " · 云端数据层" + (cloudLoaded ? "已加载" : "未加载（本页不需要）") +
+    "<br>浏览器：" + navigator.userAgent.replace(/\s+/g, " ");
+
+  function render(r){
+    var sum = document.getElementById("sum");
+    if(r.error){
+      sum.innerHTML = '<span class="pill bad">' + r.error + '</span>';
+      return;
+    }
+    sum.innerHTML = '<span class="pill ' + (r.failed ? "bad" : "ok") + '">通过 ' + r.passed + " 项</span>" +
+      '<span class="pill ' + (r.failed ? "bad" : "idle") + '">失败 ' + r.failed + " 项</span>" +
+      '<span class="pill idle">共 ' + r.total + " 项 · " + r.at.replace("T", " ").slice(0, 19) + "</span>";
+    var html = "<table><thead><tr><th>模块</th><th>断言</th><th>结果</th><th>期望 / 实际</th></tr></thead><tbody>";
+    r.rows.forEach(function(row){
+      html += "<tr><td>" + row.module + "</td><td>" + row.name + "</td>" +
+        '<td class="' + (row.ok ? "yes" : "no") + '">' + (row.ok ? "PASS" : "FAIL") + "</td>" +
+        '<td class="mono">' + (row.ok ? row.expect : ("期望 " + row.expect + " / 实际 " + row.actual)) + "</td></tr>";
+    });
+    document.getElementById("tableBox").innerHTML = html + "</tbody></table>";
+  }
+
+  function runNow(){ last = window.CF_SUITE.run(); render(last); }
+  document.getElementById("run").addEventListener("click", runNow);
+  /* 支持 ?auto=1 自动运行，便于直接截图留证 */
+  if(/[?&]auto=1/.test(location.search)) setTimeout(runNow, 120);
+
+  document.getElementById("exportMd").addEventListener("click", function(){
+    if(!last || last.error){ alert("请先运行自测"); return; }
+    var lines = ["# 浏览器自测结果", "",
+      "- 运行时间：" + last.at,
+      "- 运行环境：" + proto + "，" + navigator.userAgent,
+      "- 结果：通过 " + last.passed + " 项，失败 " + last.failed + " 项，共 " + last.total + " 项", "",
+      "| 模块 | 断言 | 结果 | 期望 / 实际 |", "| --- | --- | --- | --- |"];
+    last.rows.forEach(function(r){
+      lines.push("| " + r.module + " | " + r.name + " | " + (r.ok ? "通过" : "失败") + " | " +
+        (r.ok ? r.expect : ("期望 " + r.expect + " / 实际 " + r.actual)) + " |");
+    });
+    var blob = new Blob(["\uFEFF" + lines.join("\n")], {type: "text/markdown;charset=utf-8"});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "自测结果-" + new Date().toISOString().slice(0, 10) + ".md";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+  });
+})();
+</script>
+</body>
+</html>

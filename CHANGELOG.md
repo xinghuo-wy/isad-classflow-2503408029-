@@ -15,6 +15,7 @@
 | 7 | `b6901c9` | feat | 云端互动去重、失败降级与断线恢复 | `classflow.js`、`style.css`、`mock/lab.html`、`test/live-sync.test.js` |
 | 8 | `1da48d1` | feat | 学生端一题仅可作答一次 | `classflow.js`、`style.css`、`mock/*` |
 | 9 | `8d93472` | docs | 补充详细设计说明书 | `04-详细设计.md` |
+| 10 | 本次提交 | feat | 零依赖运行与一键自测 | `demo.html`、`test/suite.js`、`test/browser-suite.html`、`tools/*`、`启动演示.cmd`、`classflow.js` |
 
 ---
 
@@ -80,6 +81,14 @@
 - **为什么改**：阶段四要求数据/时序/界面/安全四类设计证据，且需与已实现代码一一对应。
 - **验证**：文档 §5「与代码的对应」中的函数名与行号逐条 `grep` 复核。
 - **结果**：ER 图 6 实体、两张表 DDL、两张时序图、状态图覆盖 3 类异常态、威胁模型与三方案对比齐备。
+
+## 10. 本次提交 feat：零依赖运行与一键自测
+
+- **改动文件**：`classflow.js`、`demo.html`、`test/suite.js`、`test/browser-suite.html`、`tools/serve.ps1`、`tools/run-tests.js`、`启动演示.cmd`、`05-实施成果/说明.md`、`05-实施成果/自测结果.md`、`06-测试报告.md`、`07-部署交付.md`
+- **为什么改**：原来的验收依赖「装 Node / 装 Python / 手敲命令」，判卷人与现场演示都不方便；且页面位于仓库根目录时 `../vendor/` 相对路径会 404。改完后：双击 `demo.html` 即可演示，`test/browser-suite.html` 一键跑 51 项断言，`启动演示.cmd` 用系统自带 Shell 起静态服务，`node tools/run-tests.js` 自动汇总 101 项输出为证据文件。
+- **关键实现**：`scriptBase()` 按脚本自身 URL 计算资源基址，替换原写死的 `"../"` 前缀；测试断言全部调用 `window.ClassFlow` 暴露的纯函数，不复制业务逻辑。
+- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（Node 101 项 + 浏览器 51 项，失败 0）；`curl` 校验自建服务对 html/js/jpg 的 MIME 与 404 行为。
+- **结果**：无环境依赖；`05-实施成果/自测结果.md` 自动生成，含时间戳与复算命令。
 
 ---
 

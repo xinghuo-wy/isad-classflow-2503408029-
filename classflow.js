@@ -8,9 +8,24 @@
 
   var STORE_KEY  = "isad_classflow_roster_v1";
   var SESSION_KEY = "isad_classflow_prompted_v1";
-  var ROSTER_URL = "../%E9%80%89%E8%AF%BE%E5%90%8D%E5%8D%95.json";
+  /* 资源基址：按 classflow.js 自身所在目录计算，避免页面位于仓库根目录时
+     "../vendor/…" 解析到站点之外（原实现在根 index.html 下会 404）。 */
+  function scriptBase(){
+    try {
+      var s = document.currentScript;
+      if(!s){
+        var all = document.getElementsByTagName("script");
+        s = all[all.length - 1];
+      }
+      var src = (s && s.src) || "";
+      if(src) return src.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
+    } catch(e){}
+    return "../";
+  }
+  var BASE = scriptBase();
+  var ROSTER_URL = BASE + encodeURIComponent("选课名单.json");
+  var XLSX_LIB = BASE + "vendor/xlsx.full.min.js";
   var REPO_FILE = "选课名单.json";
-  var XLSX_LIB = "../vendor/xlsx.full.min.js";
   var DB_NAME = "isad-classflow";
   var GH_API = "https://api.github.com/repos/DSDH-Python/ISAD";
   var REPO_CFG_KEY = "isad_classflow_repo_cfg_v1";
