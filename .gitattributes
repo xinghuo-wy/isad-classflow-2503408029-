@@ -1,0 +1,9 @@
+* text=auto
+
+# Windows batch files must keep CRLF, otherwise cmd.exe may refuse to run them
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Shell and Python keep LF
+*.sh  text eol=lf
+*.py  text eol=lf
