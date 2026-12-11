@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "idempotencyKey": "e3552f4c1025b095",
+  "attendance": {
+    "total": 6,
+    "正常": 3,
+    "请假": 1,
+    "缺勤": 1,
+    "迟到": 1,
+    "早退": 0,
+    "其他": 0,
+    "出勤率": "66.7%"
+  },
+  "danmaku": {
+    "total": 3,
+    "visible": 2
+  },
+  "questions": {
+    "published": 1,
+    "perQuestion": {
+      "1": {
+        "total": 4,
+        "counts": [
+          4,
+          0,
+          0,
+          0
+        ],
+        "correct": 4,
+        "correctRate": "100%"
+      }
+    }
+  },
+  "answers": {
+    "rows": 5,
+    "uniqueStudents": 4
+  }
+}

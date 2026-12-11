@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "classroom": "ISAD",
+  "date": "2026-12-11",
+  "teacher": "丁老师（演示）",
+  "archivedAt": "2026-12-11T12:00:00.000Z",
+  "idempotencyKey": "e3552f4c1025b095",
+  "counts": {
+    "students": 6,
+    "danmaku": 3,
+    "questions": 1,
+    "answers": 5
+  },
+  "privacy": {
+    "studentIdMasked": true,
+    "keyAlgorithm": "sha256(学号|salt)[0:16]",
+    "saltStored": false
+  }
+}

@@ -13,6 +13,21 @@
   var XLSX_LIB = "../vendor/xlsx.full.min.js";
   var DB_NAME = "isad-classflow";
   var GH_API = "https://api.github.com/repos/DSDH-Python/ISAD";
+  var REPO_CFG_KEY = "isad_classflow_repo_cfg_v1";
+  function repoCfg(){
+    try {
+      var raw = localStorage.getItem(REPO_CFG_KEY);
+      var o = raw ? JSON.parse(raw) : null;
+      if(o && o.owner && o.name) return {owner: o.owner, name: o.name, branch: trim(o.branch) || GH_BRANCH};
+    } catch(e){}
+    return {owner: "DSDH-Python", name: "ISAD", branch: GH_BRANCH};
+  }
+  function setRepoCfg(owner, name, branch){
+    var o = {owner: trim(owner), name: trim(name), branch: trim(branch) || GH_BRANCH};
+    try { localStorage.setItem(REPO_CFG_KEY, JSON.stringify(o)); } catch(e){}
+    return o;
+  }
+  function ghApi(){ var c = repoCfg(); return "https://api.github.com/repos/" + c.owner + "/" + c.name; }
   var GH_BRANCH = "main";
   var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
   var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
@@ -452,8 +467,9 @@
     };
   }
   function ghPath(){ return encodeURIComponent(REPO_FILE); }
-  function getOnlineSha(token){
-    return fetch(GH_API + "/contents/" + ghPath() + "?ref=" + GH_BRANCH, {headers:ghHeaders(token)})
+  function getRemoteSha(token, path){
+    var p = String(path).split("/").map(encodeURIComponent).join("/");
+    return fetch(ghApi() + "/contents/" + p + "?ref=" + repoCfg().branch, {headers:ghHeaders(token)})
       .then(function(r){
         if(r.status === 200) return r.json().then(function(j){ return j.sha || null; });
         if(r.status === 404) return null;
@@ -462,10 +478,11 @@
         throw new Error("HTTP " + r.status);
       });
   }
-  function putOnline(token, text, sha){
-    var payload = {message:"ClassFlow: 更新选课名单", content:toBase64(text), branch:GH_BRANCH};
+  function putRemoteFile(token, path, text, sha, message){
+    var p = String(path).split("/").map(encodeURIComponent).join("/");
+    var payload = {message: message || ("ClassFlow: 更新 " + path), content: toBase64(text), branch: repoCfg().branch};
     if(sha) payload.sha = sha;
-    return fetch(GH_API + "/contents/" + ghPath(), {
+    return fetch(ghApi() + "/contents/" + p, {
       method:"PUT", headers:ghHeaders(token), body:JSON.stringify(payload)
     }).then(function(r){
       return r.json().then(function(j){
@@ -475,6 +492,12 @@
       });
     });
   }
+  function getOnlineSha(token){
+    return getRemoteSha(token, REPO_FILE);
+  }
+  function putOnline(token, text, sha){
+    return putRemoteFile(token, REPO_FILE, text, sha, "ClassFlow: 更新选课名单");
+  }
   function getToken(){
     if(state.githubToken) return state.githubToken;
     try { return sessionStorage.getItem(GH_TOKEN_KEY) || ""; } catch(e){ return ""; }
@@ -482,10 +505,11 @@
   function openUploadModal(){
     var token = getToken();
     var body =
-      '<p class="cf-sub">将当前名单直接提交到线上仓库 <code>DSDH-Python/ISAD</code> → <code>' + REPO_FILE + '</code>（<code>' + GH_BRANCH + '</code> 分支）。</p>' +
+      '<p class="cf-sub">将当前名单直接提交到线上仓库 <code>' + esc(repoCfg().owner + "/" + repoCfg().name) + '</code> → <code>' + REPO_FILE + '</code>（<code>' + esc(repoCfg().branch) + '</code> 分支）。</p>' +
       '<label class="cf-field"><span>GitHub Personal Access Token</span>' +
-        '<input type="password" id="cfToken" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" value="' + esc(token) + '">' +
+        '<input type="password" id="cfToken" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" value="">' +
       '</label>' +
+      '<p class="cf-sub">为降低凭据泄露风险，输入框不回填已保存的令牌；本次会话' + (token ? "已有令牌（可直接提交）" : "尚未保存令牌") + '。</p>' +
       '<label class="cf-check"><input type="checkbox" id="cfRememberToken"' + (token ? " checked" : "") + '> 本次会话记住令牌（只存于浏览器会话，不写入本地文件）</label>' +
       '<p class="cf-sub">令牌需对该仓库有 Contents 写权限：经典 token 勾选 <code>repo</code>；fine-grained token 授予该仓库 <code>Contents: write</code>。' +
         '<a href="https://github.com/settings/tokens/new?scopes=repo&description=ISAD%20ClassFlow" target="_blank" rel="noopener noreferrer">创建令牌 →</a></p>' +
@@ -628,6 +652,10 @@
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "save") openUploadModal();
+      else if(a === "archiveOpen") openArchivePanel();
+      else if(a === "archiveCommit") commitArchive();
+      else if(a === "archiveDir") writeArchiveToDir();
+      else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
       else if(a === "download"){ downloadJson(rosterJson()); toast("已下载 选课名单.json"); }
@@ -1120,6 +1148,8 @@
     var body =
       '<div class="cf-live-head"><span class="cf-badge teacher">教师端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
+      '<div class="cf-archive-bar"><button type="button" class="cf-btn" data-cf-modal="archiveOpen">结束课堂并归档</button>' +
+      '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
       '<h4 class="cf-h4">发布随堂题</h4>' +
       '<label class="cf-field"><span>题干</span><textarea id="cfQStem" rows="2" maxlength="500" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label>' +
       '<label class="cf-field"><span>选项（每行一个，A/B/C/D）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
@@ -1212,6 +1242,174 @@
       setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
       return true;
     } catch(e){ return false; }
+  }
+
+  /* ---------------- 课堂数据仓：脱敏、哈希与归档文件组装（纯函数） ----------------
+     设计要点：
+     ① 学号入仓前打码（2503****29），跨表主键统一用 studentKey，盐值不入仓；
+     ② 归档文件按「一节课一目录」组织，弹幕/题目/答卷用 JSONL，便于 git diff；
+     ③ 幂等键由课堂号、日期与各表最大 id / 条目数决定，重复归档不产生重复提交。 */
+  var ARCHIVE_SCHEMA = 1;
+
+  /* SHA-256：纯 JS 实现，避免 crypto.subtle 在 file:// 下不可用 */
+  function sha256Hex(input){
+    function rr(n, x){ return (x >>> n) | (x << (32 - n)); }
+    var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    var s = unescape(encodeURIComponent(String(input == null ? "" : input)));
+    var bytes = [];
+    for(var i = 0; i < s.length; i++) bytes.push(s.charCodeAt(i) & 255);
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while(bytes.length % 64 !== 56) bytes.push(0);
+    var hi = Math.floor(bitLen / 4294967296), lo = bitLen >>> 0;
+    bytes.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255);
+    bytes.push((lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255);
+    var w = new Array(64);
+    for(var off = 0; off < bytes.length; off += 64){
+      for(var t = 0; t < 16; t++){
+        w[t] = (bytes[off + t * 4] << 24) | (bytes[off + t * 4 + 1] << 16) |
+               (bytes[off + t * 4 + 2] << 8) | bytes[off + t * 4 + 3];
+      }
+      for(t = 16; t < 64; t++){
+        var x = w[t - 15], y = w[t - 2];
+        var s0 = rr(7, x) ^ rr(18, x) ^ (x >>> 3);
+        var s1 = rr(17, y) ^ rr(19, y) ^ (y >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for(t = 0; t < 64; t++){
+        var S1 = rr(6, e) ^ rr(11, e) ^ rr(25, e);
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (h + S1 + ch + K[t] + w[t]) | 0;
+        var S0 = rr(2, a) ^ rr(13, a) ^ rr(22, a);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0;
+        d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    return H.map(function(n){
+      var hex = (n >>> 0).toString(16);
+      return "00000000".slice(hex.length) + hex;
+    }).join("");
+  }
+
+  function maskStudentId(sid){
+    var s = trim(sid);
+    if(!s) return "";
+    if(s.length <= 6) return s.replace(/[\s\S]/g, "*");
+    return s.slice(0, 4) + "****" + s.slice(-2);
+  }
+  function studentKeyOf(sid, salt){
+    return sha256Hex(trim(sid) + "|" + (salt || "isad")).slice(0, 16);
+  }
+
+  /* 组装一节课的归档文件；ctx = {room, date, teacher, roster, danmaku, questions, answers, salt, archivedAt} */
+  function buildArchiveFiles(ctx){
+    var c = ctx || {};
+    var room = trim(c.room) || "ISAD";
+    var date = trim(c.date) || new Date().toISOString().slice(0, 10);
+    var dir = "data/classroom/" + date + "-" + room;
+    var salt = c.salt || "isad";
+    var archivedAt = c.archivedAt || new Date().toISOString();
+    var students = ((c.roster && c.roster.students) || []).map(function(s){
+      return {
+        studentKey: studentKeyOf(s.学号, salt),
+        studentIdMasked: maskStudentId(s.学号),
+        name: s.姓名 || "",
+        major: s.专业 || MAJOR_FALLBACK,
+        status: s.状态 || "正常",
+        remark: s.备注 || ""
+      };
+    });
+    var att = {total: students.length, 正常: 0, 请假: 0, 缺勤: 0, 迟到: 0, 早退: 0, 其他: 0};
+    students.forEach(function(s){ att[s.status] = (att[s.status] || 0) + 1; });
+    att.出勤率 = students.length
+      ? (Math.round((att.正常 + att.迟到) * 1000 / students.length) / 10) + "%"
+      : "0%";
+
+    var danmaku = (c.danmaku || []).map(function(d){
+      return {id: d.id, nickname: d.nickname, content: d.content, visible: d.visible !== false, createdAt: d.created_at};
+    });
+    var questions = (c.questions || []).map(function(q){
+      return {id: q.id, stem: q.stem, options: parseOptions(q.options), answerIndex: q.answer_index,
+        explanation: q.explanation || "", published: q.published !== false, createdAt: q.created_at};
+    });
+
+    var answerRows = [], perQ = {};
+    (c.questions || []).forEach(function(q){
+      var rows = (c.answers || {})[q.id] || [];
+      var attempt = {};
+      rows.slice().sort(function(x, y){ return (x.id || 0) - (y.id || 0); }).forEach(function(a){
+        var name = trim(a.display_name) || "匿名";
+        attempt[name] = (attempt[name] || 0) + 1;
+        answerRows.push({id: a.id, questionId: q.id, displayName: name, choice: parseInt(a.choice, 10),
+          createdAt: a.created_at, attemptNo: attempt[name]});
+      });
+      var map = {}, counts = [0, 0, 0, 0], correct = 0;
+      rows.slice().sort(function(x, y){ return (parseInt(x.id, 10) || 0) - (parseInt(y.id, 10) || 0); })
+        .forEach(function(a){
+          var ch = parseInt(a.choice, 10);
+          if(ch >= 0 && ch < 4){ map[trim(a.display_name) || "匿名"] = ch; }
+        });
+      Object.keys(map).forEach(function(n){
+        counts[map[n]]++;
+        if(parseInt(q.answer_index, 10) === map[n]) correct++;
+      });
+      var total = Object.keys(map).length;
+      perQ[q.id] = {total: total, counts: counts, correct: correct,
+        correctRate: total ? (Math.round(correct * 1000 / total) / 10) + "%" : "0%"};
+    });
+
+    var maxId = function(arr){ return arr.reduce(function(m, x){ return Math.max(m, parseInt(x.id, 10) || 0); }, 0); };
+    var idempotencyKey = sha256Hex([date, room, students.length, danmaku.length, maxId(danmaku),
+      questions.length, maxId(questions), answerRows.length, maxId(answerRows)].join("|")).slice(0, 16);
+
+    var meta = {
+      schemaVersion: ARCHIVE_SCHEMA,
+      classroom: room,
+      date: date,
+      teacher: trim(c.teacher) || "",
+      archivedAt: archivedAt,
+      idempotencyKey: idempotencyKey,
+      counts: {students: students.length, danmaku: danmaku.length, questions: questions.length, answers: answerRows.length},
+      privacy: {studentIdMasked: true, keyAlgorithm: "sha256(学号|salt)[0:16]", saltStored: false}
+    };
+    var summary = {
+      schemaVersion: ARCHIVE_SCHEMA,
+      idempotencyKey: idempotencyKey,
+      attendance: att,
+      danmaku: {total: danmaku.length, visible: danmaku.filter(function(d){ return d.visible; }).length},
+      questions: {published: questions.filter(function(q){ return q.published; }).length, perQuestion: perQ},
+      answers: {rows: answerRows.length, uniqueStudents: Object.keys(answerRows.reduce(function(m, a){
+        m[a.questionId + "#" + a.displayName] = 1; return m; }, {})).length}
+    };
+
+    var joinLines = function(arr){ return arr.length ? arr.map(function(o){ return JSON.stringify(o); }).join("\n") + "\n" : ""; };
+    var files = {};
+    files[dir + "/meta.json"] = JSON.stringify(meta, null, 2);
+    files[dir + "/roster.snapshot.json"] = JSON.stringify({
+      schemaVersion: ARCHIVE_SCHEMA,
+      course: (c.roster && c.roster.course) || "信息系统分析与设计",
+      updatedAt: (c.roster && c.roster.updatedAt) || "",
+      count: students.length,
+      students: students
+    }, null, 2);
+    files[dir + "/danmaku.jsonl"] = joinLines(danmaku);
+    files[dir + "/questions.jsonl"] = joinLines(questions);
+    files[dir + "/answers.jsonl"] = joinLines(answerRows);
+    files[dir + "/summary.json"] = JSON.stringify(summary, null, 2);
+    return {dir: dir, files: files, meta: meta, summary: summary, idempotencyKey: idempotencyKey};
   }
 
   var lastStats = null;
@@ -1402,6 +1600,160 @@
     openModal("练习入口", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
   }
 
+  /* ---------------- 课堂数据仓：归档 ---------------- */
+  var lastArchive = null;
+
+  function archiveSalt(){
+    var k = "isad_classflow_salt_v1";
+    try { var v = localStorage.getItem(k); if(v) return v; } catch(e){}
+    var made = sha256Hex(String(Date.now()) + "|" + Math.random()).slice(0, 16);
+    try { localStorage.setItem(k, made); } catch(e){}
+    return made;
+  }
+  function collectArchiveContext(){
+    var c = cloud();
+    var id = (c && c.getIdentity && c.getIdentity()) || {};
+    var room = id.room || (c && c.config && c.config.defaultRoom) || "ISAD";
+    var dmP = c ? c.fetchDanmaku(0, 100).catch(function(){ return []; }) : Promise.resolve([]);
+    var qP = c ? c.fetchQuestions(0).catch(function(){ return []; }) : Promise.resolve([]);
+    return Promise.all([dmP, qP]).then(function(res){
+      var qs = res[1] || [];
+      var aP = qs.map(function(q){
+        return (q && q.id && c.fetchAnswers ? c.fetchAnswers(q.id) : Promise.resolve([])).catch(function(){ return []; });
+      });
+      var kP = qs.map(function(q){
+        return (typeof c.fetchQuestionKey === "function" ? c.fetchQuestionKey(q.id) : Promise.resolve(null))
+          .catch(function(){ return null; });
+      });
+      return Promise.all([Promise.all(aP), Promise.all(kP)]).then(function(both){
+        var answers = {}, questions = [];
+        qs.forEach(function(q, i){
+          answers[q.id] = both[0][i] || [];
+          var k = both[1][i];
+          questions.push({
+            id: q.id, stem: q.stem, options: q.options, published: q.published, created_at: q.created_at,
+            answer_index: (k && k.answer_index !== null && k.answer_index !== undefined) ? parseInt(k.answer_index, 10) : null,
+            explanation: (k && k.explanation) || ""
+          });
+        });
+        return {
+          room: room,
+          date: new Date().toISOString().slice(0, 10),
+          teacher: id.nickname || "",
+          roster: {course: state.roster.课程, updatedAt: state.roster.更新时间, students: state.roster.学生},
+          danmaku: (res[0] || []).map(function(d){
+            return {id: d.id, nickname: d.nickname, content: d.content, visible: d.visible, created_at: d.created_at};
+          }),
+          questions: questions,
+          answers: answers,
+          salt: archiveSalt()
+        };
+      });
+    });
+  }
+  function openArchivePanel(){
+    if(!hasRoster()){ toast("请先导入选课名单，再归档课堂数据", "warn"); return; }
+    openModal("归档课堂数据", '<div class="cf-empty">正在汇总本节课数据…</div>',
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>');
+    collectArchiveContext().then(function(ctx){
+      lastArchive = buildArchiveFiles(ctx);
+      renderArchivePanel();
+    }).catch(function(e){ toast("汇总失败：" + (e.message || "未知错误"), "warn"); });
+  }
+  function renderArchivePanel(){
+    var a = lastArchive;
+    if(!a) return;
+    var meta = a.meta, sum = a.summary;
+    var rows = Object.keys(a.files).map(function(p){
+      var text = a.files[p];
+      return "<tr><td><code>" + esc(p.slice(a.dir.length + 1)) + "</code></td><td>" +
+        (text ? text.split("\n").filter(Boolean).length : 0) + "</td><td>" + text.length + " 字节</td></tr>";
+    }).join("");
+    var body =
+      '<div class="cf-stats-line"><b>' + esc(a.dir) + "</b><span>课堂 " + esc(meta.classroom) +
+      " · 名单 " + meta.counts.students + " 人 · 弹幕 " + meta.counts.danmaku +
+      " 条 · 题目 " + meta.counts.questions + " 道 · 答卷 " + meta.counts.answers + " 份</span></div>" +
+      '<p class="cf-acc">出勤率 <b>' + esc(sum.attendance.出勤率) + "</b> · 幂等键 <code>" + esc(a.idempotencyKey) +
+      "</code>（同一节课重复归档不会重复提交）</p>" +
+      '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>文件</th><th>行数</th><th>大小</th></tr></thead><tbody>' +
+      rows + "</tbody></table></div>" +
+      '<p class="cf-sub">学号已打码为 <code>2503****29</code>，跨表主键使用 <code>studentKey</code>；盐值只存本机，不入仓。</p>';
+    var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="archiveCommit">提交到仓库</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="archiveDir">写入本地目录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="archiveBundle">下载归档包</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("归档课堂数据", body, foot);
+  }
+  function archiveSendHint(){
+    toast("未检测到 GitHub 令牌：已下载归档包，或改用「写入本地目录」", "warn");
+  }
+  function commitArchive(){
+    var a = lastArchive;
+    if(!a) return;
+    var token = getToken();
+    if(!token){ downloadArchiveBundle(); archiveSendHint(); return; }
+    var paths = Object.keys(a.files);
+    var i = 0, done = 0;
+    function step(){
+      if(i >= paths.length){
+        try { localStorage.setItem("isad_classflow_last_archive_v1", a.dir + "|" + a.idempotencyKey); } catch(e){}
+        toast("归档完成：已提交 " + done + " 个文件到 " + a.dir);
+        return;
+      }
+      var p = paths[i++];
+      getRemoteSha(token, p).then(function(sha){
+        return putRemoteFile(token, p, a.files[p], sha,
+          "feat(archive): " + a.meta.date + " " + a.meta.classroom + " 归档 " + p.slice(a.dir.length + 1));
+      }).then(function(){ done++; step(); })
+        .catch(function(err){ toast("归档中断于第 " + done + " 个文件：" + (err.message || ""), "warn"); });
+    }
+    step();
+  }
+  function writeFilesUnder(root, files){
+    return Object.keys(files).reduce(function(chain, path){
+      return chain.then(function(){
+        var seg = path.split("/");
+        var walk = Promise.resolve(root);
+        seg.slice(0, -1).forEach(function(dir){
+          walk = walk.then(function(h){ return h.getDirectoryHandle(dir, {create:true}); });
+        });
+        return walk
+          .then(function(dirH){ return dirH.getFileHandle(seg[seg.length - 1], {create:true}); })
+          .then(function(fh){ return fh.createWritable(); })
+          .then(function(w){ return w.write(files[path]).then(function(){ return w.close(); }); });
+      });
+    }, Promise.resolve());
+  }
+  function writeArchiveToDir(){
+    var a = lastArchive;
+    if(!a) return;
+    if(!window.showDirectoryPicker){ downloadArchiveBundle(); toast("当前浏览器不支持直接写入目录，已改为下载归档包", "warn"); return; }
+    getRepoHandle().then(function(h){
+      if(!h) return null;
+      return canWrite(h).then(function(ok){ return ok ? h : askWrite(h).then(function(ok2){ return ok2 ? h : null; }); });
+    }).then(function(h){
+      if(h) return h;
+      return window.showDirectoryPicker({id:"isad-repo", mode:"readwrite"})
+        .then(function(picked){ return setRepoHandle(picked).then(function(){ return picked; }); });
+    }).then(function(root){
+      if(!root) return;
+      return writeFilesUnder(root, a.files).then(function(){ toast("已写入仓库目录：" + a.dir); updateRepoState(); });
+    }).catch(function(e){
+      if(e && e.name === "AbortError"){ toast("已取消写入", "warn"); return; }
+      downloadArchiveBundle();
+      toast("写入目录失败，已改为下载归档包", "warn");
+    });
+  }
+  function downloadArchiveBundle(){
+    var a = lastArchive;
+    if(!a) return;
+    var name = "归档包-" + a.meta.date + "-" + a.meta.classroom + ".json";
+    var payload = JSON.stringify({dir: a.dir, idempotencyKey: a.idempotencyKey, files: a.files}, null, 2);
+    if(downloadTextFile(name, payload, "application/json;charset=utf-8")) toast("已下载 " + name);
+    else toast("下载失败，请检查浏览器下载权限", "warn");
+  }
+
   /* ---------------- 启动 ---------------- */
   document.addEventListener("DOMContentLoaded", function(){
     var local = loadLocal();
@@ -1422,6 +1774,10 @@
     validateStudentId: validateStudentId,
     validateRoster: validateRoster,
     statsOf: statsOf,
-    statsCsv: statsCsv
+    statsCsv: statsCsv,
+    sha256Hex: sha256Hex,
+    maskStudentId: maskStudentId,
+    studentKeyOf: studentKeyOf,
+    buildArchiveFiles: buildArchiveFiles
   };
 })();

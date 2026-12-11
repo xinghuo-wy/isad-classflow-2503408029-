@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "course": "信息系统分析与设计",
+  "updatedAt": "2026/12/11 19:30:00",
+  "count": 6,
+  "students": [
+    {
+      "studentKey": "b7f2d3f867afb69c",
+      "studentIdMasked": "2503****01",
+      "name": "张三",
+      "major": "信息资源管理",
+      "status": "正常",
+      "remark": ""
+    },
+    {
+      "studentKey": "e08ded7cb2c1cd00",
+      "studentIdMasked": "2503****02",
+      "name": "李四",
+      "major": "图书馆学",
+      "status": "正常",
+      "remark": ""
+    },
+    {
+      "studentKey": "6c7e296a25c96b74",
+      "studentIdMasked": "2503****03",
+      "name": "王五",
+      "major": "档案学",
+      "status": "迟到",
+      "remark": "地铁延误 10 分钟"
+    },
+    {
+      "studentKey": "1704ccfd870e7947",
+      "studentIdMasked": "2503****04",
+      "name": "赵六",
+      "major": "未填写",
+      "status": "请假",
+      "remark": "已提交假条"
+    },
+    {
+      "studentKey": "b779771dfba8d2d0",
+      "studentIdMasked": "2503****05",
+      "name": "钱七",
+      "major": "信息资源管理",
+      "status": "缺勤",
+      "remark": ""
+    },
+    {
+      "studentKey": "afb3ffdc5c231062",
+      "studentIdMasked": "2503****06",
+      "name": "孙八",
+      "major": "图书馆学",
+      "status": "正常",
+      "remark": ""
+    }
+  ]
+}
