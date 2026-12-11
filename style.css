@@ -479,6 +479,10 @@ body.cf-lock{overflow:hidden}
 /* 课堂数据仓：归档入口条 */
 .cf-archive-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 4px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#f7fbfc}
 .cf-archive-bar .cf-sub{margin:0;font-size:12px}
+/* 云端同步状态：正常 / 降级 / 已暂停 */
+.cf-live-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#1F6B5C;background:#eef8f4;border:1px solid #a8d8c8;border-radius:8px;padding:6px 10px;margin:8px 0 10px}
+.cf-live-status.is-degraded{color:#8a3b31;background:#fdecec;border-color:#e2b3ad}
+.cf-live-status .cf-btn{padding:2px 9px;font-size:12px}
 .cf-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .cf-search{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;min-width:210px;font-family:inherit}
 .cf-chips{display:flex;gap:6px;flex-wrap:wrap}

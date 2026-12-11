@@ -53,7 +53,8 @@
     rosterView: {filter:"全部", keyword:""},
     xlsxPromise: null,
     githubToken: "",
-    live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[]}
+    live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
+      running:false, room:"", fails:0, seenDm:{}, seenQ:{}}
   };
 
   function cloud(){ return window.ClassFlowCloud || null; }
@@ -651,6 +652,7 @@
       }
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
+      else if(a === "liveRetry"){ state.live.fails = 0; startLiveSync(); setTimeout(refreshLiveStatus, 200); }
       else if(a === "save") openUploadModal();
       else if(a === "archiveOpen") openArchivePanel();
       else if(a === "archiveCommit") commitArchive();
@@ -1080,31 +1082,98 @@
   function stopLiveSync(){
     if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
     if(state.live.qStop){ state.live.qStop(); state.live.qStop = null; }
+    state.live.running = false;
+    state.live.room = "";
   }
   function startLiveSync(){
-    stopLiveSync();
     var id = liveIdentity();
     if(!id || !hasCloud()) return;
+    /* 防定时器叠加：同一课堂已在同步中则不再新建轮询 */
+    if(state.live.running && state.live.room === id.room) return;
+    stopLiveSync();
+    state.live.running = true;
+    state.live.room = id.room;
+    state.live.fails = 0;
+    state.live.seenDm = {};
+    state.live.seenQ = {};
     state.live.lastDm = 0;
     state.live.lastQ = 0;
-    state.live.dmStop = cloud().poll(function(){
-      return cloud().fetchDanmaku(state.live.lastDm).then(function(rows){
-        if(!rows.length) return;
-        rows.forEach(function(r){
-          state.live.lastDm = Math.max(state.live.lastDm, r.id);
-          if(r.visible !== false && (id.role === "teacher" || r.nickname !== id.nickname)) shoot(r.content);
-        });
-        if(id.role === "teacher") refreshTeacherList();
-      });
+    state.live.dmStop = cloud().poll(function(){ return pullDanmaku(id); });
+    state.live.qStop = cloud().poll(function(){ return pullQuestions(id); });
+  }
+  function liveStatus(text, degraded, withRetry){
+    var el = byId("cfLiveStatus");
+    if(!el) return;
+    el.className = "cf-live-status" + (degraded ? " is-degraded" : "");
+    el.innerHTML = esc(text) + (withRetry ? ' <button type="button" class="cf-btn ghost" data-cf-modal="liveRetry">立即重试</button>' : "");
+  }
+  function markSyncOk(){
+    state.live.fails = 0;
+    liveStatus("同步正常 · 每 2 秒自动拉取", false, false);
+  }
+  function refreshLiveStatus(){
+    if(!state.live.running){
+      var paused = state.live.fails >= 5;
+      liveStatus(paused ? ("同步已暂停（连续 " + state.live.fails + " 次失败）") : "尚未开始同步", paused, paused);
+      return;
+    }
+    if(state.live.fails >= 2){ liveStatus("同步中断，自动重试中（第 " + state.live.fails + " 次）", true, false); return; }
+    markSyncOk();
+  }
+  function markSyncFail(err){
+    state.live.fails++;
+    var msg = (err && err.message) ? err.message : "网络异常";
+    if(state.live.fails >= 5){
+      /* 连续失败达到阈值：停止定时器，避免空转与无意义请求堆积 */
+      if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
+      if(state.live.qStop){ state.live.qStop(); state.live.qStop = null; }
+      state.live.running = false;
+      liveStatus("同步已暂停（连续 " + state.live.fails + " 次失败）：" + msg, true, true);
+      return;
+    }
+    if(state.live.fails >= 2){
+      liveStatus("同步中断，自动重试中（第 " + state.live.fails + " 次）：" + msg, true, false);
+    }
+  }
+  /* 去重：只保留此前未处理过的 id；纯函数，便于自动化验证 */
+  function takeFresh(rows, seen){
+    var out = [];
+    (rows || []).forEach(function(r){
+      if(!r || r.id === undefined || r.id === null) return;
+      if(seen[r.id]) return;
+      seen[r.id] = true;
+      out.push(r);
     });
-    state.live.qStop = cloud().poll(function(){
-      return cloud().fetchQuestions(state.live.lastQ).then(function(rows){
-        if(!rows.length) return;
-        rows.forEach(function(r){ state.live.lastQ = Math.max(state.live.lastQ, r.id); });
-        if(id.role === "student") showIncomingQuestion(rows[rows.length - 1]);
-        else refreshTeacherList();
+    return out;
+  }
+  function pullDanmaku(id){
+    if(!hasCloud()) return Promise.resolve();
+    var since = Math.max(0, state.live.lastDm - 20);
+    return cloud().fetchDanmaku(since, 100).then(function(rows){
+      var fresh = takeFresh(rows, state.live.seenDm);
+      var showed = 0;
+      fresh.forEach(function(r){
+        state.live.lastDm = Math.max(state.live.lastDm, r.id);
+        if(r.visible !== false && (id.role === "teacher" || r.nickname !== id.nickname)){
+          shoot(r.content);
+          showed++;
+        }
       });
-    });
+      if(id.role === "teacher" && showed) refreshTeacherList();
+      markSyncOk();
+    }).catch(function(err){ markSyncFail(err); });
+  }
+  function pullQuestions(id){
+    if(!hasCloud()) return Promise.resolve();
+    var since = Math.max(0, state.live.lastQ - 20);
+    return cloud().fetchQuestions(since).then(function(rows){
+      var fresh = takeFresh(rows, state.live.seenQ);
+      if(!fresh.length) return;
+      fresh.forEach(function(r){ state.live.lastQ = Math.max(state.live.lastQ, r.id); });
+      if(id.role === "student") showIncomingQuestion(fresh[fresh.length - 1]);
+      else refreshTeacherList();
+      markSyncOk();
+    }).catch(function(err){ markSyncFail(err); });
   }
   function refreshTeacherList(){
     var m = state.modal;
@@ -1150,6 +1219,7 @@
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
       '<div class="cf-archive-bar"><button type="button" class="cf-btn" data-cf-modal="archiveOpen">结束课堂并归档</button>' +
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
+      '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
       '<h4 class="cf-h4">发布随堂题</h4>' +
       '<label class="cf-field"><span>题干</span><textarea id="cfQStem" rows="2" maxlength="500" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label>' +
       '<label class="cf-field"><span>选项（每行一个，A/B/C/D）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
@@ -1159,6 +1229,7 @@
       '<h4 class="cf-h4">已发布题目</h4><div id="cfLiveQuestionList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>';
     var foot = '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("课堂互动 · 教师端", body, foot);
+    refreshLiveStatus();
     refreshTeacherList();
     var mb = state.modal.querySelector(".cf-modal-body");
     mb.addEventListener("click", function(e){
@@ -1482,11 +1553,13 @@
     var body =
       '<div class="cf-live-head"><span class="cf-badge">学生端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
+      '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
       '<label class="cf-field"><span>发送弹幕到教师端</span><input id="cfLiveDmText" type="text" maxlength="200" placeholder="输入弹幕，回车发送"></label>' +
       '<button type="button" class="cf-btn" data-cf-modal="liveSend">发送弹幕</button>' +
       '<h4 class="cf-h4">当前题目</h4><div id="cfLiveQuestion" class="cf-q-card"><div class="cf-empty">等待教师发布题目…</div></div>' +
       '<p class="cf-sub">弹幕与题目每 2 秒自动同步；无需刷新页面。</p>';
     openModal("课堂互动 · 学生端", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+    refreshLiveStatus();
     var f = byId("cfLiveDmText");
     f.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); sendLive(); } });
   }
@@ -1763,6 +1836,15 @@
     if(cloud() && cloud().getIdentity()){
       cloud().ready().then(startLiveSync).catch(function(){});
     }
+    /* 页面重新可见时补拉一次：覆盖「切走标签页」期间的增量，避免恢复后长时间空窗 */
+    document.addEventListener("visibilitychange", function(){
+      if(document.visibilityState !== "visible") return;
+      var id = liveIdentity();
+      if(!id || !hasCloud()) return;
+      if(!state.live.running){ startLiveSync(); return; }
+      pullDanmaku(id);
+      pullQuestions(id);
+    });
   });
 
   /* 供自动化检查使用 */
@@ -1778,6 +1860,7 @@
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,
-    buildArchiveFiles: buildArchiveFiles
+    buildArchiveFiles: buildArchiveFiles,
+    takeFresh: takeFresh
   };
 })();

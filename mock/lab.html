@@ -25,7 +25,9 @@
     <li>点右下角悬浮条的「互动」，当前身份已预置为教师，直接进入教师端；</li>
     <li>在「已发布题目」里点「答题统计」，核对人数、占比与正确率；</li>
     <li>点「导出 CSV」，用 Excel 打开确认中文不乱码、数值与页面一致；</li>
-    <li>在控制台执行 <code>CFMock.setFailRate(0.5)</code> 可注入 50% 失败率，用于 A2 的降级提示验证；<code>CFMock.reset()</code> 恢复初始数据。</li>
+    <li>点「结束课堂并归档」，核对 6 个文件的行数与大小，再点「下载归档包」检查内容；</li>
+    <li>A2 可靠性：控制台执行 <code>CFMock.setFailRate(0.5)</code>，观察顶部状态条——连续 2 次失败变红提示「自动重试中」，连续 5 次失败转为「同步已暂停」并出现「立即重试」按钮；点该按钮应恢复为「同步正常」。恢复前可先执行 <code>CFMock.setFailRate(0)</code>。</li>
+    <li>执行 <code>CFMock.reset()</code> 恢复初始数据。</li>
   </ol>
 </main>
 <script src="../mock/cloud-mock.js"></script>
