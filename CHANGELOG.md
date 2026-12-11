@@ -122,6 +122,14 @@
 - **验证**：`node --check classflow.js`；`node tools/run-tests.js`（101 + 54 项全通过）；浏览器连续两次点「写入本地目录」，第二次不再弹窗。
 - **结果**：归档目录稳定，演示时少一个打断环节。
 
+## 15. 本次提交 feat：课堂记录/ 固定目录，由本地服务直写，无需选择
+
+- **改动文件**：`tools/serve.ps1`、`classflow.js`、`.gitignore`、`demo.html`、`05-实施成果/说明.md`、`07-部署交付.md`
+- **为什么改**：按反馈，归档应固定写入仓库内的 `课堂记录/`，且第一次也不应让用户选目录。浏览器安全模型不允许网页任意指定磁盘路径，因此把写入能力下沉到随项目打包的本地服务。
+- **关键实现**：`serve.ps1` 新增 `GET /api/ping`、`POST /api/write`、`GET /api/read`，按 `Content-Length` 逐字节读请求头（避免 `StreamReader` 吞掉 body），统一以 UTF-8 无 BOM 写入；页面侧新增 `apiAvailable()/apiWriteFiles()/apiReadFile()`，归档写入 `课堂记录/<日期>-<课堂号>/`、答题记录写入 `答题记录/<课堂号>/` 并追加 `答题汇总.csv`；未检测到服务时自动退回「选择目录 / 下载」。两个目录均加入 `.gitignore`。
+- **验证**：`curl` 实测 ping/write/read，中文与换行正确、目录自动创建；`node --check`；`node tools/run-tests.js`（101 + 54 项全通过）。
+- **结果**：起服务后归档与答题记录都零交互落盘，演示不再被打断。
+
 ---
 
 ## 附：一键回归

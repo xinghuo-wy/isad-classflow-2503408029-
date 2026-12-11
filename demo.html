@@ -65,7 +65,7 @@
     <li><input type="checkbox" data-k="S3"><span><b>S3 答题统计</b>：mock 页 → 互动 → 答题统计，A 3 / B 2 / C 1 / D 0，正确率 50%（3/6），A 带 ✓</span></li>
     <li><input type="checkbox" data-k="S4"><span><b>S4 答题记录</b>：点「保存到「答题记录」」→ 选一个目录，应生成 <span class="mono">答题记录/ISAD/2026-12-11-Q1.csv</span> 与 <span class="mono">答题汇总.csv</span>；Excel 打开中文不乱码</span></li>
     <li><input type="checkbox" data-k="S5"><span><b>S5 归档面板</b>：教师端「结束课堂并归档」，六个文件的行数与字节数、幂等键</span></li>
-    <li><input type="checkbox" data-k="S6"><span><b>S6 归档落地</b>：点「写入本地目录」→ 首次选仓库根目录并授权；再点一次应<b>直接写入、不弹窗</b>，终端 <span class="mono">git status</span> 出现 data/classroom/… 六个新文件</span></li>
+    <li><input type="checkbox" data-k="S6"><span><b>S6 归档落地</b>：用「启动演示.cmd」打开本页后点「写入本地目录」，<b>不弹任何窗口</b>，直接生成 <span class="mono">课堂记录/2026-12-11-ISAD/</span> 六个文件；（未起服务时才要求选目录）</span></li>
     <li><input type="checkbox" data-k="S7"><span><b>S7 同步降级</b>：控制台 <span class="mono">CFMock.setFailRate(0.5)</span>，状态条先变红，约 10 秒后「同步已暂停 + 立即重试」</span></li>
     <li><input type="checkbox" data-k="S8"><span><b>S8 浏览器自测</b>：自测页点「运行自测」，失败 0 项，导出 Markdown 留档</span></li>
   </ol>

@@ -73,6 +73,7 @@
     githubToken: "",
     answerDir: null,
     archiveDir: null,
+    apiWrite: null,
     live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
       running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}}
   };
@@ -353,6 +354,33 @@
       req.onsuccess = function(){ resolve(req.result); };
       req.onerror = function(){ reject(req.error || new Error("数据库打开失败")); };
     });
+  }
+  /* 本地写接口：由「启动演示.cmd」启动的服务提供，直接在仓库里创建
+     课堂记录/ 与 答题记录/，因此无需目录选择器。file:// 或纯静态托管时不可用，
+     此时自动退回「选择目录 / 下载」路径。 */
+  function apiAvailable(){
+    if(state.apiWrite !== null) return Promise.resolve(state.apiWrite);
+    return fetch(BASE + "api/ping", {cache:"no-store"})
+      .then(function(r){ state.apiWrite = !!r.ok; return state.apiWrite; })
+      .catch(function(){ state.apiWrite = false; return false; });
+  }
+  function apiWriteFiles(folder, files){
+    return fetch(BASE + "api/write", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({folder: folder, files: files})
+    }).then(function(r){
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function(res){
+      if(!res || !res.ok) throw new Error((res && res.error) || "写入失败");
+      return res;
+    });
+  }
+  function apiReadFile(path){
+    return fetch(BASE + "api/read?path=" + encodeURIComponent(path), {cache:"no-store"})
+      .then(function(r){ return r.ok ? r.text() : ""; })
+      .catch(function(){ return ""; });
   }
   function getSetting(key){
     return openDb().then(function(db){
@@ -1656,7 +1684,37 @@
       toast("已保存到 答题记录/" + room + "/" + statsFileName());
     });
   }
+  function statsFilesForApi(existingSummary){
+    var room = lastStats.room || "ISAD";
+    var rel = room + "/" + statsFileName();
+    var summaryRel = room + "/答题汇总.csv";
+    var header = "日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n";
+    var row = [lastStats.date, lastStats.qid, lastStats.stem, lastStats.s.total,
+      lastStats.s.correct,
+      lastStats.s.answerIndex === null ? "不可用" : pctOf(lastStats.s.correct, lastStats.s.total),
+      new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
+    var files = {};
+    files[rel] = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
+    files[summaryRel] = (existingSummary || ("\uFEFF" + header)) + row;
+    return {files: files, rel: rel};
+  }
   function saveStatsToFolder(){
+    if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
+    apiAvailable().then(function(ok){
+      if(!ok){ saveStatsViaPicker(); return; }
+      var room = lastStats.room || "ISAD";
+      apiReadFile("答题记录/" + room + "/答题汇总.csv").then(function(existing){
+        var pack = statsFilesForApi(existing);
+        return apiWriteFiles("答题记录", pack.files).then(function(){
+          toast("已保存到 答题记录/" + pack.rel);
+        });
+      }).catch(function(err){
+        toast("写入失败：" + (err.message || "") + "，已改为下载 CSV", "warn");
+        exportStatsCsv();
+      });
+    });
+  }
+  function saveStatsViaPicker(){
     if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
     if(!window.showDirectoryPicker){
       exportStatsCsv();
@@ -2011,8 +2069,9 @@
      首次（或点「更换目录」时）由用户选择；目录句柄存 IndexedDB，刷新后仍生效。
      建议选择仓库根目录，文件会写到 <root>/data/classroom/<日期>-<课堂号>/。 */
   function archiveDirLabel(){
-    if(!state.archiveDir) return "未绑定（首次点击「写入本地目录」时选择，建议选仓库根目录）";
-    return esc(state.archiveDir.name || "已绑定") + " ── 文件写入 <code>data/classroom/</code>";
+    if(state.apiWrite) return "<code>课堂记录/</code>（由本地服务直接写入，无需选择目录）";
+    if(!state.archiveDir) return "未绑定（未检测到本地写服务，首次点击时会要求选择目录）";
+    return esc(state.archiveDir.name || "已绑定") + " ── 在其下创建 <code>课堂记录/</code>";
   }
   function refreshArchiveDirState(){
     var el = byId("cfArchiveDirState");
@@ -2035,15 +2094,38 @@
     });
   }
   function doWriteArchive(root, a){
-    return writeFilesUnder(root, a.files).then(function(){
-      toast("已写入 " + (root.name || "所选目录") + "：" + a.dir);
+    var files = {};
+    Object.keys(a.files).forEach(function(p){
+      files["课堂记录/" + p.replace(/^data\/classroom\//, "")] = a.files[p];
+    });
+    return writeFilesUnder(root, files).then(function(){
+      toast("已写入 " + (root.name || "所选目录") + "/课堂记录/");
       refreshArchiveDirState();
       updateRepoState();
     });
   }
+  function archiveFilesUnderRoot(a){
+    var files = {};
+    Object.keys(a.files).forEach(function(p){
+      files[p.replace(/^data\/classroom\//, "")] = a.files[p];
+    });
+    return files;
+  }
   function writeArchiveToDir(){
     var a = lastArchive;
     if(!a) return;
+    apiAvailable().then(function(ok){
+      if(!ok){ writeArchiveViaPicker(a); return; }
+      apiWriteFiles("课堂记录", archiveFilesUnderRoot(a)).then(function(res){
+        toast("已写入 课堂记录/ 共 " + res.count + " 个文件");
+        refreshArchiveDirState();
+      }).catch(function(err){
+        toast("写入失败：" + (err.message || "") + "，已改为下载归档包", "warn");
+        downloadArchiveBundle();
+      });
+    });
+  }
+  function writeArchiveViaPicker(a){
     if(!window.showDirectoryPicker){
       downloadArchiveBundle();
       toast("当前浏览器不支持直接写入目录，已改为下载归档包", "warn");
@@ -2094,6 +2176,7 @@
     state.live.submitted = loadSubmitted();
     restoreAnswerDir();
     restoreArchiveDir();
+    apiAvailable();
     initDock();
     if(cloud() && cloud().getIdentity()){
       cloud().ready().then(startLiveSync).catch(function(){});
