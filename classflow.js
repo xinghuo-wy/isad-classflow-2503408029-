@@ -1462,20 +1462,20 @@
         (s.answerIndex === i ? "是" : "")].map(csvCell).join(","));
     });
     lines.push(["", "", "", "有效作答（去重后）", s.total, "", ""].map(csvCell).join(","));
-    lines.push(["", "", "", "重复提交人次（按末次计票）", s.dup, "", ""].map(csvCell).join(","));
+    /* 一题只允许提交一次，常态下不应有重复；仅在检测到异常时才输出该行 */
+    if(s.dup) lines.push(["", "", "", "异常重复提交（按末次计票）", s.dup, "", ""].map(csvCell).join(","));
     lines.push(["", "", "", "正确答案", s.answerIndex === null ? "不可用" : "ABCD".charAt(s.answerIndex), "", ""].map(csvCell).join(","));
     lines.push(["", "", "", "正确率", s.answerIndex === null ? "不可用" : (s.correct + "/" + s.total + " = " + pctOf(s.correct, s.total)), "", ""].map(csvCell).join(","));
     /* 逐人明细：每人一行并标注对错，课后可核对名单、可申诉 */
     lines.push("");
-    lines.push(["序号", "姓名/昵称", "选择", "是否正确", "提交次数"].map(csvCell).join(","));
+    lines.push(["序号", "姓名/昵称", "选择", "是否正确"].map(csvCell).join(","));
     var noKey = s.answerIndex === null;
     if(!s.details.length){
-      lines.push(["", "（本题暂无作答）", "", "", ""].map(csvCell).join(","));
+      lines.push(["", "（本题暂无作答）", "", ""].map(csvCell).join(","));
     } else {
       s.details.forEach(function(d, i){
         lines.push([i + 1, d.name, "ABCD".charAt(d.choice),
-          (noKey ? "不可用" : (d.right ? "正确" : "错误")),
-          d.attempts].map(csvCell).join(","));
+          (noKey ? "不可用" : (d.right ? "正确" : "错误"))].map(csvCell).join(","));
       });
     }
     return lines.join("\r\n");

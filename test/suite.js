@@ -217,28 +217,37 @@
     eq("统计", "CSV 汇总段行数（表头+4 选项+4 汇总）", lines.slice(0, 9).length, 9);
     eq("统计", "CSV 汇总段末行为正确率", lines[8].indexOf("正确率") > -1, true);
     ok("统计", "CSV 含答题明细表头",
-      csv.indexOf("序号,姓名/昵称,选择,是否正确,提交次数") > -1);
-    eq("统计", "CSV 明细逐人一行（与去重后人数一致）", lines.length - 11, s.total);
+      csv.indexOf("序号,姓名/昵称,选择,是否正确") > -1);
+    ok("统计", "明细不再输出「提交次数」列", csv.indexOf("提交次数") === -1);
+    var mi = lines.indexOf("序号,姓名/昵称,选择,是否正确");
+    ok("统计", "明细紧接表头逐人一行",
+      mi > 0 && (lines.length - mi - 1) === s.total,
+      "明细 " + (lines.length - mi - 1) + " 行 / 应 " + s.total);
     ok("统计", "明细首行张三标「错误」",
-      lines[11].indexOf("张三") > -1 && lines[11].indexOf("错误") > -1, lines[11]);
+      lines[mi + 1].indexOf("张三") > -1 && lines[mi + 1].indexOf("错误") > -1, lines[mi + 1]);
     ok("统计", "明细末行王五标「正确」",
-      lines[13].indexOf("王五") > -1 && lines[13].indexOf("正确") > -1, lines[13]);
-    ok("统计", "重复提交者在明细中记提交次数",
-      lines[11].indexOf("2") > -1, lines[11]);
+      lines[mi + 3].indexOf("王五") > -1 && lines[mi + 3].indexOf("正确") > -1, lines[mi + 3]);
+    ok("统计", "明细行恰为 4 列", lines[mi + 1].split(",").length === 4, lines[mi + 1]);
     ok("统计", "含逗号的题干被引号包裹",
       lines[1].indexOf('"需求分析, 的核心产出？"') > -1, lines[1]);
     ok("统计", "A 行人数与占比正确", lines[1].indexOf(",A,需求规格说明书,1,") > -1, lines[1]);
     ok("统计", "正确选项标「是」", lines[1].split(",").slice(-1)[0] === "是", lines[1]);
     ok("统计", "含正确率汇总行",
       csv.indexOf("正确率") > -1 && csv.indexOf("1/3 = 33.3%") > -1);
-    ok("统计", "含重复提交汇总行", csv.indexOf("重复提交人次") > -1);
+    ok("统计", "检测到异常重复时才输出该行", csv.indexOf("异常重复提交") > -1);
+    /* 一题只允许提交一次：无人重复时不应出现该行，避免噪声 */
+    var csvNoDup = CF.statsCsv(7, "题干", ["A", "B", "", ""],
+      CF.statsOf([{id: 1, display_name: "甲", choice: 0}], 0));
+    ok("统计", "无重复时不出「异常重复提交」行", csvNoDup.indexOf("异常重复提交") === -1);
 
     /* 答案不可用时 CSV 如实写「不可用」 */
     var csv2 = CF.statsCsv(7, "题干", ["A", "B", "", ""], s2);
     ok("统计", "答案不可用时正确率写「不可用」", csv2.indexOf("正确率,不可用") > -1);
     ok("统计", "答案不可用时正确答案写「不可用」", csv2.indexOf("正确答案,不可用") > -1);
+    var l2 = csv2.split("\r\n");
+    var mi2 = l2.indexOf("序号,姓名/昵称,选择,是否正确");
     ok("统计", "答案不可用时明细对错列写「不可用」",
-      /,不可用,\d+$/.test(csv2.split("\r\n")[11]), csv2.split("\r\n")[11]);
+      mi2 > 0 && /,不可用$/.test(l2[mi2 + 1]), l2[mi2 + 1]);
     /* 空作答也要有明细段，不能只有表头 */
     var csv3 = CF.statsCsv(7, "题干", ["A", "B", "", ""], CF.statsOf([], 0));
     ok("统计", "空作答时明细给出「暂无作答」", csv3.indexOf("本题暂无作答") > -1);
