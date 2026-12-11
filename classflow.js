@@ -1762,6 +1762,18 @@
      <root>/答题记录/<课堂号>/<日期>-Q<题号>.csv  （每题一份明细）
      <root>/答题记录/<课堂号>/答题汇总.csv          （该课堂逐题追加，形成每节课总览）
      目录句柄首次由用户选择，之后记住；权限失效时会重新请求。 */
+  /* 剥离开头的 BOM：fetch().text() 与 File.text() 都会按规范去掉 BOM，
+     读回的内容可能已无 BOM，也可能仍带，统一剥一次避免叠加。 */
+  function stripBom(s){
+    return String(s == null ? "" : s).replace(/^\uFEFF/, "");
+  }
+  /* 汇总 CSV 追加：**每次写入都必须重新补 BOM**。
+     曾经的缺陷（D-07）：读回的 existingSummary 已被剥掉 BOM，直接拼接后写回
+     就变成「UTF-8 无 BOM」，Excel 按本地代码页解析导致中文乱码。 */
+  function appendSummaryCsv(existing, header, row){
+    var body = existing ? stripBom(existing) : header;
+    return "\uFEFF" + body + row;
+  }
   function statsFilesForSave(existingSummary){
     var room = lastStats.room || "ISAD";
     var rel = room + "/" + statsFileName();
@@ -1772,7 +1784,7 @@
       new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
     var files = {};
     files[rel] = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
-    files[room + "/答题汇总.csv"] = (existingSummary || ("\uFEFF" + header)) + row;
+    files[room + "/答题汇总.csv"] = appendSummaryCsv(existingSummary, header, row);
     return {files: files, rel: rel};
   }
   function saveStatsToFolder(){
@@ -2181,6 +2193,8 @@
     validateRoster: validateRoster,
     statsOf: statsOf,
     statsCsv: statsCsv,
+    stripBom: stripBom,
+    appendSummaryCsv: appendSummaryCsv,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,

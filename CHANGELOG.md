@@ -181,6 +181,15 @@
 - **验证**：`node --check classflow.js`；`node tools/run-tests.js`（120 项，失败 0，新增「明细不再输出提交次数」「无重复时不出现异常重复行」「明细恰为 4 列」三条断言）；实际导出 CSV 已人工核对。
 - **结果**：CSV 只保留教师真正需要的信息——谁、选了什么、对还是错；异常痕迹按需出现。
 
+## 21. 本次提交 fix(stats): 修复答题汇总 CSV 第二次保存后中文乱码
+
+- **改动文件**：`classflow.js`（新增 `stripBom()`、`appendSummaryCsv()`，改写 `statsFilesForSave()`）、`test/suite.js`、`05-实施成果/说明.md`、`06-测试报告.md`
+- **为什么改**：用户实测反馈「答题记录里中文乱码」。逐题 CSV 每次新生成、始终带 BOM，正常；**`答题汇总.csv` 从第二次保存起乱码**。
+- **根因**：追加前需读回既有内容，而 `fetch().text()` 与 `File.text()` 按 WHATWG 规范会剥掉开头 BOM；原写法 `(existingSummary || ("\uFEFF" + header)) + row` 在「已有内容」分支不再补 BOM，写回即成「UTF-8 无 BOM」，Excel 按本地代码页（GBK）解析 UTF-8 字节，故整列中文乱码。实测字节：首次 `ef bb bf …`，追加后 `e6 97 a5 …`。
+- **关键实现**：抽出纯函数 `appendSummaryCsv(existing, header, row)` —— 先用 `stripBom()` 归一，再统一前置一个 `\uFEFF`，保证任意次追加后**恰有一个 BOM**；`stripBom()` 同时导出以便断言。
+- **验证**：`node --check`；`node tools/run-tests.js`（127 项，失败 0，统计模块 33 → 40，新增 7 条 BOM/追加断言）；用真实本地服务做端到端复测，二次追加后文件头仍为 `efbbbf`，中文可正常解码。
+- **结果**：`答题记录/` 下两个 CSV 在任何保存次数下都能被 Excel 直接正确打开；已存在的乱码文件重新保存一次即被覆盖修正。
+
 ---
 
 ## 附：一键回归

@@ -212,6 +212,19 @@
     eq("统计", "无效选项单独计数", s4.invalid, 2);
 
     /* CSV 内容可复核 */
+    /* BOM 与追加：Excel 打开 CSV 依赖 UTF-8 BOM，追加时不能丢（缺陷 D-07） */
+    eq("统计", "汇总首次写入以 BOM 开头", CF.appendSummaryCsv("", "h\r\n", "r\r\n").charCodeAt(0), 0xFEFF);
+    eq("统计", "已有文件追加后仍以 BOM 开头",
+      CF.appendSummaryCsv("\uFEFFh\r\nr1\r\n", "h\r\n", "r2\r\n").charCodeAt(0), 0xFEFF);
+    eq("统计", "追加后 BOM 不重复",
+      (CF.appendSummaryCsv("\uFEFFh\r\n", "h\r\n", "r\r\n").match(/\uFEFF/g) || []).length, 1);
+    eq("统计", "读回内容无 BOM 时追加会自动补上",
+      CF.appendSummaryCsv("h\r\nr1\r\n", "h\r\n", "r2\r\n").charCodeAt(0), 0xFEFF);
+    ok("统计", "追加保留既有行",
+      CF.appendSummaryCsv("h\r\nr1\r\n", "h\r\n", "r2\r\n").indexOf("r1\r\nr2\r\n") > -1);
+    eq("统计", "stripBom 去掉开头 BOM", CF.stripBom("\uFEFFabc"), "abc");
+    eq("统计", "stripBom 对无 BOM 文本不变", CF.stripBom("abc"), "abc");
+
     var csv = CF.statsCsv(7, "需求分析, 的核心产出？", ["需求规格说明书", "项目计划", "", ""], s);
     var lines = csv.split("\r\n");
     eq("统计", "CSV 汇总段行数（表头+4 选项+4 汇总）", lines.slice(0, 9).length, 9);
