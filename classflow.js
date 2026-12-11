@@ -357,11 +357,15 @@
   /* 本地写接口：由「启动演示.cmd」启动的服务提供，直接在仓库里创建
      课堂记录/ 与 答题记录/，因此无需目录选择器。file:// 或纯静态托管时不可用，
      此时自动退回「选择目录 / 下载」路径。 */
-  function apiAvailable(){
-    if(state.apiWrite !== null) return Promise.resolve(state.apiWrite);
+  function probeApi(){
     return fetch(BASE + "api/ping", {cache:"no-store"})
       .then(function(r){ state.apiWrite = !!r.ok; return state.apiWrite; })
       .catch(function(){ state.apiWrite = false; return false; });
+  }
+  function apiAvailable(force){
+    /* 只缓存「可用」；不可用时每次重探，避免服务后启动却一直被当成不可用 */
+    if(!force && state.apiWrite === true) return Promise.resolve(true);
+    return probeApi().then(function(ok){ refreshRecordState(); return ok; });
   }
   function apiWriteFiles(folder, files){
     return fetch(BASE + "api/write", {
@@ -409,7 +413,8 @@
 
   function recordRootLabel(){
     if(state.recordRoot) return "自定义目录：" + esc(state.recordRoot.name || "已选择");
-    return "项目内（<code>课堂记录/</code>、<code>答题记录/</code>、<code>名单记录/</code>）";
+    if(state.apiWrite === true) return "项目内（<code>课堂记录/</code>、<code>答题记录/</code>、<code>名单记录/</code>）";
+    return "项目内（未检测到本地服务，写入时会要求选择一次目录；建议用 <code>启动演示.cmd</code> 打开）";
   }
   function refreshRecordState(){
     ["cfArchiveDirState", "cfRepoState"].forEach(function(id){
@@ -451,12 +456,41 @@
         return {count: Object.keys(files).length, target: (state.recordRoot.name || "所选目录") + "/" + folder};
       });
     }
-    return apiAvailable().then(function(ok){
-      if(!ok) throw new Error("没有可用的本地写入通道");
+    if(state.apiWrite === true){
       return apiWriteFiles(folder, files).then(function(res){
         return {count: res.count, target: folder};
       });
-    });
+    }
+    var err = new Error("NO_CHANNEL");
+    err.code = "NO_CHANNEL";
+    return Promise.reject(err);
+  }
+  /* 必须在点击的同一帧调用，否则浏览器会以「需要用户手势」拒绝 */
+  function ensureRecordRoot(){
+    if(state.recordRoot) return Promise.resolve(true);
+    if(!window.showDirectoryPicker) return Promise.resolve(false);
+    return window.showDirectoryPicker({id:"isad-record-root", mode:"readwrite"})
+      .then(function(picked){
+        state.recordRoot = picked;
+        return setSetting("recordRoot", picked).then(function(){ refreshRecordState(); return true; });
+      })
+      .catch(function(e){
+        if(e && e.name === "AbortError") toast("已取消选择目录", "warn");
+        return false;
+      });
+  }
+  function openSaveHelp(what){
+    var body =
+      '<p class="cf-sub">要写入固定文件夹，需要本地服务（<code>/api/write</code>）或一次目录授权，两者当前都不可用。</p>' +
+      '<p class="cf-sub">推荐：关闭本页，改用 <code>启动演示.cmd</code>（Windows）或 <code>sh 启动演示.sh</code>（macOS/Linux）打开，之后所有「写入」都会直接落到项目内 <code>课堂记录/</code>、<code>答题记录/</code>、<code>名单记录/</code>，不再弹窗。</p>' +
+      '<p class="cf-sub">临时方案：选择一个目录，本次写入会落到该目录下的同名子文件夹。</p>' +
+      '<p class="cf-sub">实在不行才用下载：' + esc(what) + '会作为文件保存到浏览器的下载目录。</p>';
+    var kind = what.indexOf("归档") > -1 ? "archive" : (what.indexOf("CSV") > -1 ? "stats" : "roster");
+    var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="pickRecordRoot" data-what="' + kind + '">选择目录保存</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="saveHelpDownload" data-what="' + kind + '">仍然下载</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("无法直接写入文件夹", body, foot);
   }
   function readRecord(folder, rel){
     if(state.recordRoot) return readTextUnder(state.recordRoot, (folder + "/" + rel).split("/"));
@@ -466,12 +500,16 @@
   function saveToRepo(){
     var text = rosterJson();
     if(!hasRoster()){ openImport(); return; }
-    writeRecords(RECORD_DIR.roster, {"选课名单.json": text}).then(function(res){
-      toast("已写入 " + res.target + "/选课名单.json");
-      refreshRecordState();
-    }).catch(function(){
-      downloadJson(text);
-      toast("无法写入本地，已改为下载 选课名单.json", "warn");
+    var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
+    ready.then(function(ok){
+      if(!ok){ openSaveHelp("选课名单.json"); return; }
+      return writeRecords(RECORD_DIR.roster, {"选课名单.json": text}).then(function(res){
+        toast("已写入 " + res.target + "/选课名单.json");
+        refreshRecordState();
+      });
+    }).catch(function(err){
+      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("选课名单.json"); return; }
+      toast("写入失败：" + (err.message || ""), "warn");
     });
   }
   function loadXlsxLib(){
@@ -740,6 +778,23 @@
       else if(a === "archiveCommit") commitArchive();
       else if(a === "archiveDir") writeArchiveToDir();
       else if(a === "recordRoot") toggleRecordRoot();
+      else if(a === "pickRecordRoot"){
+        var kind = b.getAttribute("data-what");
+        ensureRecordRoot().then(function(ok){
+          if(!ok) return;
+          closeModal();
+          if(kind === "archive") writeArchiveToDir();
+          else if(kind === "stats") saveStatsToFolder();
+          else saveToRepo();
+        });
+      }
+      else if(a === "saveHelpDownload"){
+        var k2 = b.getAttribute("data-what");
+        closeModal();
+        if(k2 === "archive") downloadArchiveBundle();
+        else if(k2 === "stats") exportStatsCsv();
+        else downloadJson(rosterJson());
+      }
       else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -1688,14 +1743,18 @@
   function saveStatsToFolder(){
     if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
     var room = lastStats.room || "ISAD";
-    readRecord(RECORD_DIR.answers, room + "/答题汇总.csv").then(function(existing){
-      var pack = statsFilesForSave(existing);
-      return writeRecords(RECORD_DIR.answers, pack.files).then(function(res){
-        toast("已保存到 " + res.target + "/" + pack.rel);
+    var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
+    ready.then(function(ok){
+      if(!ok){ openSaveHelp("答题统计 CSV"); return; }
+      return readRecord(RECORD_DIR.answers, room + "/答题汇总.csv").then(function(existing){
+        var pack = statsFilesForSave(existing);
+        return writeRecords(RECORD_DIR.answers, pack.files).then(function(res){
+          toast("已保存到 " + res.target + "/" + pack.rel);
+        });
       });
     }).catch(function(err){
-      toast("写入失败：" + (err.message || "") + "，已改为下载 CSV", "warn");
-      exportStatsCsv();
+      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("答题统计 CSV"); return; }
+      toast("写入失败：" + (err.message || ""), "warn");
     });
   }
   function exportStatsCsv(){
@@ -1946,6 +2005,7 @@
     if(!hasRoster()){ toast("请先导入选课名单，再归档课堂数据", "warn"); return; }
     openModal("归档课堂数据", '<div class="cf-empty">正在汇总本节课数据…</div>',
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>');
+    apiAvailable(true);
     collectArchiveContext().then(function(ctx){
       lastArchive = buildArchiveFiles(ctx);
       renderArchivePanel();
@@ -1978,14 +2038,15 @@
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("归档课堂数据", body, foot);
   }
-  function archiveSendHint(){
-    toast("未检测到 GitHub 令牌：已下载归档包，或改用「写入本地目录」", "warn");
-  }
   function commitArchive(){
     var a = lastArchive;
     if(!a) return;
     var token = getToken();
-    if(!token){ downloadArchiveBundle(); archiveSendHint(); return; }
+    if(!token){
+      toast("未配置令牌，改为写入本地目录", "warn");
+      writeArchiveToDir();
+      return;
+    }
     var paths = Object.keys(a.files);
     var i = 0, done = 0;
     function step(){
@@ -2031,12 +2092,16 @@
   function writeArchiveToDir(){
     var a = lastArchive;
     if(!a) return;
-    writeRecords(RECORD_DIR.archive, archiveFiles(a)).then(function(res){
-      toast("已写入 " + res.target + "/ 共 " + res.count + " 个文件");
-      refreshRecordState();
+    var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
+    ready.then(function(ok){
+      if(!ok){ openSaveHelp("归档包"); return; }
+      return writeRecords(RECORD_DIR.archive, archiveFiles(a)).then(function(res){
+        toast("已写入 " + res.target + "/ 共 " + res.count + " 个文件");
+        refreshRecordState();
+      });
     }).catch(function(err){
-      toast("写入失败：" + (err.message || "") + "，已改为下载归档包", "warn");
-      downloadArchiveBundle();
+      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("归档包"); return; }
+      toast("写入失败：" + (err.message || ""), "warn");
     });
   }
   function downloadArchiveBundle(){
@@ -2055,7 +2120,7 @@
     else loadFromRepo(true).catch(function(){});
     state.live.submitted = loadSubmitted();
     restoreRecordRoot();
-    apiAvailable();
+    apiAvailable(true);
     initDock();
     if(cloud() && cloud().getIdentity()){
       cloud().ready().then(startLiveSync).catch(function(){});
