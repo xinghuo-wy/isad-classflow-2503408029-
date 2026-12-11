@@ -159,6 +159,17 @@
 - **验证**：`node --check classflow.js / classflow-cloud.js / mock/cloud-mock.js`；`node tools/run-tests.js`（110 项，失败 0）；删除文件后全库扫描无残留引用。
 - **结果**：入口 3 → 1，断言实现 2 套 → 1 套，覆盖项数 101 → 110（合并时补入原来仅在 Node 侧断言的格式判定、行号追溯、attemptNo、幂等键长度等），删除 7 个冗余文件。
 
+## 19. 本次提交 fix(stats): 答题记录 CSV 增加逐人明细；修复「立即重试」无响应
+
+- **改动文件**：`classflow.js`（`statsCsv()`、`liveStatus()`、`markSyncFail()`、`startLiveSync()`，新增 `retryLiveSync()`）、`test/suite.js`、`demo.html`、`04/06` 与 `05-实施成果/说明.md`、`CHANGELOG.md`
+- **为什么改**（两个用户实测反馈）：
+  1. 答题记录 CSV 只有各选项人数与一个总正确率，**没有「谁答了什么、谁对谁错」**，教师无法据此复核与答复申诉。
+  2. 降级后点「立即重试」**没有任何反应**，状态条永远停在「同步已暂停」。定位为两个原因叠加。
+- **关键实现（问题 1）**：`statsCsv()` 在 9 行汇总后追加空行与「序号 / 姓名·昵称 / 选择 / 是否正确 / 提交次数」明细段，每人一行，按 `statsOf()` 的去重口径（同昵称末次计票）输出；答案不可用时对错列写「不可用」而非「错误」；无作答时输出「（本题暂无作答）」占位，避免只有表头。
+- **关键实现（问题 2）**：①「立即重试」按钮原用 `data-cf-modal="liveRetry"`，但状态条在对话框**正文区**，而 `wireFoot()` 只分派底部按钮，点击无人接管——改为在 `liveStatus()` 内直接 `addEventListener`，统一走新增的 `retryLiveSync()`；②未恢复注入失败率时重试必然再失败，界面却未说明——`markSyncFail()` 与 `retryLiveSync()` 检测到 `CFMock` 注入失败率 > 0 时，明确提示「先执行 `CFMock.setFailRate(0)` 再重试」；③顺带修掉重连时把 `seenDm/seenQ` 与游标清零、导致历史弹幕重播的问题（仅换课堂才重置）。
+- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（118 项，失败 0，统计模块由 23 项增至 31 项，新增明细行数、对错标注、提交次数、不可用态、空作答占位等断言）；实际导出 CSV 已人工核对分段与中文。
+- **结果**：CSV 既可直接看汇总，也能逐人核对对错；重试按钮可点击，且会告知「为什么仍然连不上」。
+
 ---
 
 ## 附：一键回归

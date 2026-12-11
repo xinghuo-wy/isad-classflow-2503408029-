@@ -761,7 +761,7 @@
       }
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
-      else if(a === "liveRetry"){ state.live.fails = 0; startLiveSync(); setTimeout(refreshLiveStatus, 200); }
+      else if(a === "liveRetry") retryLiveSync();
       else if(a === "saveStats") saveStatsToFolder();
       else if(a === "exportStats") exportStatsCsv();
       else if(a === "save") openUploadModal();
@@ -1228,14 +1228,18 @@
     if(!id || !hasCloud()) return;
     /* 防定时器叠加：同一课堂已在同步中则不再新建轮询 */
     if(state.live.running && state.live.room === id.room) return;
+    var sameRoom = state.live.room === id.room;
     stopLiveSync();
     state.live.running = true;
     state.live.room = id.room;
     state.live.fails = 0;
-    state.live.seenDm = {};
-    state.live.seenQ = {};
-    state.live.lastDm = 0;
-    state.live.lastQ = 0;
+    /* 仅换课堂才重置游标；断线重连保留已见集合，否则会把历史弹幕重播一遍 */
+    if(!sameRoom){
+      state.live.seenDm = {};
+      state.live.seenQ = {};
+      state.live.lastDm = 0;
+      state.live.lastQ = 0;
+    }
     state.live.dmStop = cloud().poll(function(){ return pullDanmaku(id); });
     state.live.qStop = cloud().poll(function(){ return pullQuestions(id); });
   }
@@ -1243,7 +1247,22 @@
     var el = byId("cfLiveStatus");
     if(!el) return;
     el.className = "cf-live-status" + (degraded ? " is-degraded" : "");
-    el.innerHTML = esc(text) + (withRetry ? ' <button type="button" class="cf-btn ghost" data-cf-modal="liveRetry">立即重试</button>' : "");
+    el.innerHTML = esc(text) + (withRetry ? ' <button type="button" class="cf-btn ghost" id="cfLiveRetry">立即重试</button>' : "");
+    /* 状态条在对话框正文区，而 wireFoot 只分发底部按钮；此处直接绑定，
+       否则点击「立即重试」不会有任何反应（缺陷 D-06）。 */
+    var btn = el.querySelector("#cfLiveRetry");
+    if(btn) btn.addEventListener("click", function(e){ e.preventDefault(); retryLiveSync(); });
+  }
+  /* 重连：清失败计数、重建轮询；若仍在人为注入失败率，明确告知原因与恢复方式 */
+  function retryLiveSync(){
+    var injected = (window.CFMock && window.CFMock.stats) ? ((window.CFMock.stats() || {}).failRate || 0) : 0;
+    state.live.fails = 0;
+    startLiveSync();
+    setTimeout(refreshLiveStatus, 200);
+    if(injected > 0){
+      toast("已重启同步，但当前仍注入 " + Math.round(injected * 100) + "% 失败率；" +
+            "请先在控制台执行 CFMock.setFailRate(0)，否则会再次中断", "warn");
+    }
   }
   function forceIdleStyle(){
     var el = byId("cfLiveStatus");
@@ -1271,7 +1290,10 @@
       if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
       if(state.live.qStop){ state.live.qStop(); state.live.qStop = null; }
       state.live.running = false;
-      liveStatus("同步已暂停（连续 " + state.live.fails + " 次失败）：" + msg, true, true);
+      var hint = "";
+      var fr = (window.CFMock && window.CFMock.stats) ? ((window.CFMock.stats() || {}).failRate || 0) : 0;
+      if(fr > 0) hint = "。当前为人为注入 " + Math.round(fr * 100) + "% 失败率，先执行 CFMock.setFailRate(0) 再点「立即重试」";
+      liveStatus("同步已暂停（连续 " + state.live.fails + " 次失败）：" + msg + hint, true, true);
       return;
     }
     if(state.live.fails >= 2){
@@ -1443,6 +1465,19 @@
     lines.push(["", "", "", "重复提交人次（按末次计票）", s.dup, "", ""].map(csvCell).join(","));
     lines.push(["", "", "", "正确答案", s.answerIndex === null ? "不可用" : "ABCD".charAt(s.answerIndex), "", ""].map(csvCell).join(","));
     lines.push(["", "", "", "正确率", s.answerIndex === null ? "不可用" : (s.correct + "/" + s.total + " = " + pctOf(s.correct, s.total)), "", ""].map(csvCell).join(","));
+    /* 逐人明细：每人一行并标注对错，课后可核对名单、可申诉 */
+    lines.push("");
+    lines.push(["序号", "姓名/昵称", "选择", "是否正确", "提交次数"].map(csvCell).join(","));
+    var noKey = s.answerIndex === null;
+    if(!s.details.length){
+      lines.push(["", "（本题暂无作答）", "", "", ""].map(csvCell).join(","));
+    } else {
+      s.details.forEach(function(d, i){
+        lines.push([i + 1, d.name, "ABCD".charAt(d.choice),
+          (noKey ? "不可用" : (d.right ? "正确" : "错误")),
+          d.attempts].map(csvCell).join(","));
+      });
+    }
     return lines.join("\r\n");
   }
   function downloadTextFile(name, text, mime){
