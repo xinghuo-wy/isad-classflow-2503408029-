@@ -1454,31 +1454,16 @@
     var s = String(v == null ? "" : v);
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
+  /* CSV 与 xlsx 共用同一份二维数组，避免两套格式各写一遍、内容还不一致：
+     题目信息只出现一次，选项表与逐人明细分开，不再逐行重复题干。 */
   function statsCsv(qid, stem, opts, s){
-    var head = ["题目ID", "题干", "选项", "选项内容", "人数", "占比", "是否正确答案"];
-    var lines = [head.map(csvCell).join(",")];
-    ["A", "B", "C", "D"].forEach(function(k, i){
-      lines.push([qid, stem, k, (opts && opts[i]) || "", s.counts[i], pctOf(s.counts[i], s.total),
-        (s.answerIndex === i ? "是" : "")].map(csvCell).join(","));
+    var out = [];
+    statsAoaSummary(qid, stem, opts, s).forEach(function(r){
+      out.push(r.map(csvCell).join(","));
     });
-    lines.push(["", "", "", "有效作答（去重后）", s.total, "", ""].map(csvCell).join(","));
-    /* 一题只允许提交一次，常态下不应有重复；仅在检测到异常时才输出该行 */
-    if(s.dup) lines.push(["", "", "", "异常重复提交（按末次计票）", s.dup, "", ""].map(csvCell).join(","));
-    lines.push(["", "", "", "正确答案", s.answerIndex === null ? "不可用" : "ABCD".charAt(s.answerIndex), "", ""].map(csvCell).join(","));
-    lines.push(["", "", "", "正确率", s.answerIndex === null ? "不可用" : (s.correct + "/" + s.total + " = " + pctOf(s.correct, s.total)), "", ""].map(csvCell).join(","));
-    /* 逐人明细：每人一行并标注对错，课后可核对名单、可申诉 */
-    lines.push("");
-    lines.push(["序号", "姓名/昵称", "选择", "是否正确"].map(csvCell).join(","));
-    var noKey = s.answerIndex === null;
-    if(!s.details.length){
-      lines.push(["", "（本题暂无作答）", "", ""].map(csvCell).join(","));
-    } else {
-      s.details.forEach(function(d, i){
-        lines.push([i + 1, d.name, "ABCD".charAt(d.choice),
-          (noKey ? "不可用" : (d.right ? "正确" : "错误"))].map(csvCell).join(","));
-      });
-    }
-    return lines.join("\r\n");
+    out.push("");
+    statsAoaDetails(s).forEach(function(r){ out.push(r.map(csvCell).join(",")); });
+    return out.join("\r\n");
   }
   function downloadTextFile(name, text, mime){
     try {
@@ -1810,26 +1795,81 @@
   function stripBom(s){
     return String(s == null ? "" : s).replace(/^\uFEFF/, "");
   }
-  /* 汇总 CSV 追加：**每次写入都必须重新补 BOM**。
-     曾经的缺陷（D-07）：读回的 existingSummary 已被剥掉 BOM，直接拼接后写回
-     就变成「UTF-8 无 BOM」，Excel 按本地代码页解析导致中文乱码。 */
-  function appendSummaryCsv(existing, header, row){
-    var body = existing ? stripBom(existing) : header;
-    return "\uFEFF" + body + row;
+  /* 解析一行 CSV（处理双引号转义与含逗号的字段） */
+  function splitCsvLine(line){
+    var out = [], cur = "", inQ = false;
+    for(var i = 0; i < line.length; i++){
+      var ch = line.charAt(i);
+      if(inQ){
+        if(ch === '"'){
+          if(line.charAt(i + 1) === '"'){ cur += '"'; i++; }
+          else inQ = false;
+        } else cur += ch;
+      } else if(ch === '"'){ inQ = true; }
+      else if(ch === ","){ out.push(cur); cur = ""; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+  /* 汇总表按「日期 + 题号」覆盖：同一题多存几次只保留最新一行，不再堆叠。
+     旧版 7 列表头（无答错与名单列）会自动迁移，不丢历史行。 */
+  function upsertSummaryCsv(existing, header, row, keyDate, keyQid){
+    var head = header.replace(/\r?\n$/, "");
+    var lines = String(existing || "").replace(/^\uFEFF/, "").split(/\r?\n/)
+      .filter(function(x){ return x.trim() !== ""; });
+    var rows = [];
+    if(lines.length > 1){
+      var cols = splitCsvLine(lines[0]).length;
+      for(var i = 1; i < lines.length; i++){
+        var c = splitCsvLine(lines[i]);
+        if(c.length < 4) continue;
+        if(cols === 7){
+          /* 旧 7 列：日期,题目ID,题干,有效作答,答对人数,正确率,保存时间 → 迁移到 10 列 */
+          var total = parseInt(c[3], 10) || 0;
+          var right = parseInt(c[4], 10) || 0;
+          c = [c[0], c[1], c[2], c[3], String(right), String(total - right), c[5], "", "", c[6]];
+        }
+        rows.push(c);
+      }
+    }
+    var fresh = splitCsvLine(String(row).replace(/\r?\n$/, ""));
+    /* 同键的所有历史行一律剔除，只在首次出现的位置放最新一条 */
+    var merged = [], placed = false;
+    rows.forEach(function(r){
+      if(String(r[0]) === String(keyDate) && String(r[1]) === String(keyQid)){
+        if(!placed){ merged.push(fresh); placed = true; }
+      } else {
+        merged.push(r);
+      }
+    });
+    if(!placed) merged.push(fresh);
+    var body = merged.map(function(r){ return r.map(csvCell).join(","); });
+    return "\uFEFF" + [head].concat(body).join("\r\n") + "\r\n";
   }
   function statsFilesForSave(existingSummary, xlsxB64){
     var room = lastStats.room || "ISAD";
     var rel = room + "/" + statsFileName();
-    var header = "日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n";
-    var row = [lastStats.date, lastStats.qid, lastStats.stem, lastStats.s.total,
-      lastStats.s.correct,
-      lastStats.s.answerIndex === null ? "不可用" : pctOf(lastStats.s.correct, lastStats.s.total),
+    var header = "日期,题目ID,题干,有效作答,答对人数,答错人数,正确率,答对名单,答错名单,保存时间\r\n";
+    var st = lastStats.s;
+    var noKey = st.answerIndex === null;
+    var rightNames = [], wrongNames = [];
+    st.details.forEach(function(d){
+      if(noKey) return;
+      (d.right ? rightNames : wrongNames).push(d.name);
+    });
+    var row = [lastStats.date, lastStats.qid, lastStats.stem, st.total,
+      noKey ? "" : st.correct,
+      noKey ? "" : (st.total - st.correct),
+      noKey ? "不可用" : pctOf(st.correct, st.total),
+      noKey ? "不可用" : rightNames.join("、"),
+      noKey ? "不可用" : wrongNames.join("、"),
       new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
     var files = {};
     files[rel] = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
     /* 同时产出 xlsx：Excel/WPS 双击即正确显示，彻底避开 CSV 的编码协商问题 */
     if(xlsxB64) files[room + "/" + statsFileName().replace(/\.csv$/, ".xlsx")] = {__b64: xlsxB64};
-    files[room + "/答题汇总.csv"] = appendSummaryCsv(existingSummary, header, row);
+    files[room + "/答题汇总.csv"] = upsertSummaryCsv(existingSummary, header, row, lastStats.date, lastStats.qid);
     return {files: files, rel: rel};
   }
   function saveStatsToFolder(){
@@ -2257,9 +2297,10 @@
     statsOf: statsOf,
     statsCsv: statsCsv,
     stripBom: stripBom,
-    appendSummaryCsv: appendSummaryCsv,
     statsAoaSummary: statsAoaSummary,
     statsAoaDetails: statsAoaDetails,
+    splitCsvLine: splitCsvLine,
+    upsertSummaryCsv: upsertSummaryCsv,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,

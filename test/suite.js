@@ -232,23 +232,73 @@
     var aoaEmpty = CF.statsAoaDetails(CF.statsOf([], 0));
     ok("统计", "xlsx 空作答给出占位", aoaEmpty[1][1].indexOf("暂无作答") > -1);
 
-    /* BOM 与追加：Excel 打开 CSV 依赖 UTF-8 BOM，追加时不能丢（缺陷 D-07） */
-    eq("统计", "汇总首次写入以 BOM 开头", CF.appendSummaryCsv("", "h\r\n", "r\r\n").charCodeAt(0), 0xFEFF);
-    eq("统计", "已有文件追加后仍以 BOM 开头",
-      CF.appendSummaryCsv("\uFEFFh\r\nr1\r\n", "h\r\n", "r2\r\n").charCodeAt(0), 0xFEFF);
-    eq("统计", "追加后 BOM 不重复",
-      (CF.appendSummaryCsv("\uFEFFh\r\n", "h\r\n", "r\r\n").match(/\uFEFF/g) || []).length, 1);
-    eq("统计", "读回内容无 BOM 时追加会自动补上",
-      CF.appendSummaryCsv("h\r\nr1\r\n", "h\r\n", "r2\r\n").charCodeAt(0), 0xFEFF);
-    ok("统计", "追加保留既有行",
-      CF.appendSummaryCsv("h\r\nr1\r\n", "h\r\n", "r2\r\n").indexOf("r1\r\nr2\r\n") > -1);
+    /* 汇总表：按「日期+题号」覆盖（不堆叠）+ UTF-8 BOM（缺陷 D-07 / D-08） */
+    var HDR = "日期,题目ID,题干,有效作答,答对人数,答错人数,正确率,答对名单,答错名单,保存时间\r\n";
+    var R1 = "2026-12-11,1,题干一,6,3,3,50%,张三、王五,李四,2026/12/11 10:00:00\r\n";
+    var R2 = "2026-12-11,1,题干一,6,4,2,66.7%,张三、王五、李四,孙八,2026/12/11 10:05:00\r\n";
+    var R3 = "2026-12-11,2,题干二,6,5,1,83.3%,张三、李四、王五、赵六、钱七,孙八,2026/12/11 10:10:00\r\n";
+
+    var sumA = CF.upsertSummaryCsv("", HDR, R1, "2026-12-11", 1);
+    eq("统计", "汇总首次写入以 BOM 开头", sumA.charCodeAt(0), 0xFEFF);
+    eq("统计", "汇总表头为 10 列",
+      CF.splitCsvLine(sumA.replace(/^\uFEFF/, "").split("\r\n")[0]).length, 10);
+    eq("统计", "首次保存只有 1 条数据", sumA.trim().split("\r\n").length, 2);
+    ok("统计", "汇总行含答对名单", sumA.indexOf("张三、王五") > -1);
+    ok("统计", "汇总行含答错名单", sumA.indexOf("李四") > -1);
+
+    /* 同一题再存一次：不新增行，只覆盖 */
+    var sumB = CF.upsertSummaryCsv(sumA, HDR, R2, "2026-12-11", 1);
+    eq("统计", "同题重复保存不堆叠", sumB.trim().split("\r\n").length, 2);
+    ok("统计", "同题重复保存保留最新数值",
+      sumB.indexOf("66.7%") > -1 && sumB.indexOf("50%") === -1, sumB);
+    eq("统计", "重复保存后 BOM 仍只有一个", (sumB.match(/\uFEFF/g) || []).length, 1);
+
+    /* 换一题：追加为新行 */
+    var sumC = CF.upsertSummaryCsv(sumB, HDR, R3, "2026-12-11", 2);
+    eq("统计", "不同题各占一行", sumC.trim().split("\r\n").length, 3);
+
+    /* 旧 7 列文件：迁移进新表，答错人数自动补算 */
+    var old7 = "\uFEFF日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n"
+      + "2026-12-10,1,旧题干,8,5,62.5%,2026/12/10 09:00:00\r\n";
+    var sumD = CF.upsertSummaryCsv(old7, HDR, R1, "2026-12-11", 1);
+    ok("统计", "旧 7 列历史行被保留", sumD.indexOf("旧题干") > -1);
+    var oldLine = sumD.split("\r\n").filter(function(l){ return l.indexOf("旧题干") > -1; })[0];
+    eq("统计", "迁移时答错人数由总数补算", CF.splitCsvLine(oldLine)[5], "3");
+    eq("统计", "迁移后仍只有一个 BOM", (sumD.match(/\uFEFF/g) || []).length, 1);
+
     eq("统计", "stripBom 去掉开头 BOM", CF.stripBom("\uFEFFabc"), "abc");
     eq("统计", "stripBom 对无 BOM 文本不变", CF.stripBom("abc"), "abc");
+    eq("统计", "含逗号字段被正确切分", CF.splitCsvLine('"a,b",c').length, 2);
+
+    /* 历史遗留：旧文件里同一题已有 3 条，保存一次应合并为 1 条 */
+    var dupOld = "\uFEFF日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n"
+      + "2026-12-11,1,题干一,6,3,50%,2026/12/11 09:00:00\r\n"
+      + "2026-12-11,1,题干一,6,3,50%,2026/12/11 09:05:00\r\n"
+      + "2026-12-11,1,题干一,6,3,50%,2026/12/11 09:10:00\r\n"
+      + "2026-12-11,2,题干二,6,5,83.3%,2026/12/11 09:15:00\r\n";
+    var sumE = CF.upsertSummaryCsv(dupOld, HDR, R1, "2026-12-11", 1);
+    eq("统计", "历史重复行被合并为一条", sumE.trim().split("\r\n").length - 1, 2);
+    eq("统计", "合并后另一题不受影响", sumE.indexOf("题干二") > -1, true);
 
     var csv = CF.statsCsv(7, "需求分析, 的核心产出？", ["需求规格说明书", "项目计划", "", ""], s);
     var lines = csv.split("\r\n");
-    eq("统计", "CSV 汇总段行数（表头+4 选项+4 汇总）", lines.slice(0, 9).length, 9);
-    eq("统计", "CSV 汇总段末行为正确率", lines[8].indexOf("正确率") > -1, true);
+
+    /* 分块结构：题目信息只出现一次，选项表与明细各自独立 */
+    eq("统计", "CSV 首行为题目 ID", lines[0], "题目ID,7");
+    ok("统计", "题干含逗号时被引号包裹",
+      lines[1].indexOf('"需求分析, 的核心产出？"') > -1, lines[1]);
+    ok("统计", "题目信息不再逐行重复",
+      (csv.match(/需求分析, 的核心产出？/g) || []).length === 1,
+      "出现 " + (csv.match(/需求分析, 的核心产出？/g) || []).length + " 次");
+    var oi = lines.indexOf("选项,选项内容,人数,占比,是否正确答案");
+    ok("统计", "含选项表表头", oi > 0);
+    eq("统计", "A 选项人数", CF.splitCsvLine(lines[oi + 1])[2], "1");
+    eq("统计", "A 选项占比", CF.splitCsvLine(lines[oi + 1])[3], "33.3%");
+    eq("统计", "正确选项标「是」", CF.splitCsvLine(lines[oi + 1])[4], "是");
+    eq("统计", "B 选项未标「是」", CF.splitCsvLine(lines[oi + 2])[4], "");
+    ok("统计", "含正确率行", csv.indexOf("正确率,1/3 = 33.3%") > -1);
+
+    /* 明细段 */
     ok("统计", "CSV 含答题明细表头",
       csv.indexOf("序号,姓名/昵称,选择,是否正确") > -1);
     ok("统计", "明细不再输出「提交次数」列", csv.indexOf("提交次数") === -1);
@@ -260,13 +310,8 @@
       lines[mi + 1].indexOf("张三") > -1 && lines[mi + 1].indexOf("错误") > -1, lines[mi + 1]);
     ok("统计", "明细末行王五标「正确」",
       lines[mi + 3].indexOf("王五") > -1 && lines[mi + 3].indexOf("正确") > -1, lines[mi + 3]);
-    ok("统计", "明细行恰为 4 列", lines[mi + 1].split(",").length === 4, lines[mi + 1]);
-    ok("统计", "含逗号的题干被引号包裹",
-      lines[1].indexOf('"需求分析, 的核心产出？"') > -1, lines[1]);
-    ok("统计", "A 行人数与占比正确", lines[1].indexOf(",A,需求规格说明书,1,") > -1, lines[1]);
-    ok("统计", "正确选项标「是」", lines[1].split(",").slice(-1)[0] === "是", lines[1]);
-    ok("统计", "含正确率汇总行",
-      csv.indexOf("正确率") > -1 && csv.indexOf("1/3 = 33.3%") > -1);
+    ok("统计", "明细行恰为 4 列", CF.splitCsvLine(lines[mi + 1]).length === 4, lines[mi + 1]);
+    eq("统计", "明细人数等于去重后有效作答", (lines.length - mi - 1), s.total);
     ok("统计", "检测到异常重复时才输出该行", csv.indexOf("异常重复提交") > -1);
     /* 一题只允许提交一次：无人重复时不应出现该行，避免噪声 */
     var csvNoDup = CF.statsCsv(7, "题干", ["A", "B", "", ""],
