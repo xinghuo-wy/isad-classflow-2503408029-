@@ -1,0 +1,95 @@
+# CHANGELOG
+
+本文件记录每次提交的**改动文件、改动原因、验证命令与结果**。提交信息遵循 `<type>(<scope>): <subject>` 约定。
+
+## 总览
+
+| # | commit | 类型 | 摘要 | 影响文件 |
+| --- | --- | --- | --- | --- |
+| 1 | `43c9cca` | docs | 补齐 Week 14 三份交付物 | `01/02/03-*.md` |
+| 2 | `3505f31` | feat | 名单导入增加重复学号与学号格式校验 | `classflow.js`、`style.css`、`test/roster-core.test.js`、`test/fixtures/roster-boundary.csv` |
+| 3 | `1ce51da` | fix | 预览单元格回填改用行数组取值 | `classflow.js` |
+| 4 | `ada0028` | fix | 替换模式下不再与现有名单比对 | `classflow.js` |
+| 5 | `99db335` | feat | 答题统计增加正确率、CSV 导出与空状态 | `classflow.js`、`classflow-cloud.js`、`style.css`、`mock/*`、`test/stats.test.js` |
+| 6 | `c6cc69b` | feat | 课堂数据仓归档 | `classflow.js`、`style.css`、`data/*`、`test/archive.test.js`、`test/gen-sample.js` |
+| 7 | `b6901c9` | feat | 云端互动去重、失败降级与断线恢复 | `classflow.js`、`style.css`、`mock/lab.html`、`test/live-sync.test.js` |
+| 8 | `1da48d1` | feat | 学生端一题仅可作答一次 | `classflow.js`、`style.css`、`mock/*` |
+| 9 | `8d93472` | docs | 补充详细设计说明书 | `04-详细设计.md` |
+
+---
+
+## 1. `43c9cca` docs：补齐 Week 14 三份交付物
+
+- **改动文件**：`01-规划与可行性.md`、`02-需求分析.md`、`03-总体设计.md`
+- **为什么改**：阶段一至三需要可判分的书面证据，所有痛点与接口均需可回溯到源码位置。
+- **验证**：`grep -n "classflow.js:[0-9]" 01-规划与可行性.md` 逐条命中基线源码；三份文档结尾的评分点自检表逐项打勾。
+- **结果**：三份文档成稿，目标分 10/15/15。
+
+## 2. `3505f31` feat：名单导入增加重复学号与学号格式校验
+
+- **改动文件**：`classflow.js`（新增 `validateStudentId`、`validateRoster`，重写 `renderPreview` / `confirmImport` / `showImportSuccess`）、`style.css`、`test/roster-core.test.js`、`test/fixtures/roster-boundary.csv`
+- **为什么改**：基线 `confirmImport()` 在 `if(sid && seen[sid]) return;` 处静默丢弃重复学号，导入完成页只报「已导入 N 条」，教师无法察觉名单缺人（对应痛点 P1、P2、FR-01～FR-05）。
+- **验证**：`node --check classflow.js`；`node test/roster-core.test.js`
+- **结果**：33 项断言通过；20 行边界样本导入结果 `ok=16 / skipped=4（重复 2 / 格式 2）`，专业缺失 2 行填「未填写」。
+
+## 3. `1ce51da` fix：预览单元格回填改用行数组取值
+
+- **改动文件**：`classflow.js`
+- **为什么改**：自测发现回填时读的是 `data-raw` 属性，而该属性值经过 HTML 转义，含 `&`、`<` 的内容会二次显示为 `&amp;`、`&lt;`。
+- **验证**：`node --check classflow.js`；`node test/roster-core.test.js`
+- **结果**：33 项仍全部通过；含特殊字符的姓名显示正常。
+
+## 4. `ada0028` fix：替换模式下不再与现有名单比对
+
+- **改动文件**：`classflow.js`（新增 `currentImportMode()`，预览与确认共用）
+- **为什么改**：替换模式本应丢弃旧名单，但校验时仍把旧名单当已存在集合，导致正常数据被误判为「学号已存在」，属误判（评分规则：误判正常数据每次扣 1）。
+- **验证**：`node test/roster-core.test.js`（追加模式下与现有名单去重的用例仍通过）
+- **结果**：替换模式误判消除，追加模式去重行为不变。
+
+## 5. `99db335` feat：答题统计增加正确率、CSV 导出与空状态
+
+- **改动文件**：`classflow.js`（`statsOf`、`pctOf`、`csvCell`、`statsCsv`、`downloadTextFile`、`showStats`、`exportStatsCsv`）、`classflow-cloud.js`（`fetchQuestionKey`）、`style.css`、`mock/cloud-mock.js`、`mock/lab.html`、`test/stats.test.js`
+- **为什么改**：基线统计只有人数与占比，无法算正确率——`fetchQuestions()` 的 `select` 不含 `answer_index`，教师端同样取不到正确答案；另无导出、重复作答照单计入（痛点 P6、FR-11～FR-14）。
+- **验证**：`node --check classflow.js && node --check classflow-cloud.js`；`node test/stats.test.js`
+- **结果**：23 项断言通过；统计页输出「A 3（50%）/ B 2（33.3%）/ C 1（16.7%）/ D 0（0%），正确率 50%（3/6）」。
+
+## 6. `c6cc69b` feat：课堂数据仓归档
+
+- **改动文件**：`classflow.js`（`sha256Hex`、`maskStudentId`、`studentKeyOf`、`buildArchiveFiles`、`openArchivePanel`、`renderArchivePanel`、`commitArchive`、`writeArchiveToDir`、`writeFilesUnder`、`downloadArchiveBundle`、`repoCfg`/`setRepoCfg`/`ghApi`、`getRemoteSha`/`putRemoteFile`）、`style.css`、`data/README.md`、`data/classroom/2026-12-11-ISAD/*`、`test/archive.test.js`、`test/gen-sample.js`
+- **为什么改**：考勤状态只存 `localStorage`、上传是整文件覆盖且仓库地址硬编码，课堂过程无留痕（痛点 P3、P4、FR-06～FR-09、FR-18）。同时修正上传面板会把令牌回填进输入框的问题（FR-17）。
+- **验证**：`node --check classflow.js`；`node test/archive.test.js`；`grep -rc "25034080" data/classroom/`（应为 0）
+- **结果**：36 项断言通过；样例归档 6 个文件，出勤率 66.7%、正确率 100%，原始学号出现 0 次，打码为 `2503****01`。
+
+## 7. `b6901c9` feat：云端互动去重、失败降级与断线恢复
+
+- **改动文件**：`classflow.js`（`takeFresh`、`pullDanmaku`、`pullQuestions`、`markSyncOk`、`markSyncFail`、`refreshLiveStatus`、`liveStatus`、`startLiveSync`、`stopLiveSync`、`visibilitychange` 监听）、`style.css`、`mock/lab.html`、`test/live-sync.test.js`
+- **为什么改**：基线 `poll()` 用 `.catch(function(){})` 吞掉所有失败，断线时师生双方无感；轮询重建无幂等保护，存在定时器叠加风险（痛点 P5、FR-10）。
+- **验证**：`node --check classflow.js`；`node test/live-sync.test.js`；`mock/lab.html` 注入失败率观察状态条
+- **结果**：9 项断言通过；连续 2 次失败转红、5 次暂停并给「立即重试」；同课堂重复 `startLiveSync` 直接返回。
+
+## 8. `1da48d1` feat：学生端一题仅可作答一次
+
+- **改动文件**：`classflow.js`（`loadSubmitted`、`saveSubmitted`、`submitKeyOf`、`showIncomingQuestion`）、`style.css`、`mock/cloud-mock.js`、`mock/lab.html`
+- **为什么改**：基线每次点击都 `insert` 一条，可无限重复投票，公平性无据可查（FR-14）。同时按使用反馈移除统计页「提交 N 次，按末次计」的小字。
+- **验证**：`node --check classflow.js`；四套测试全通过；浏览器实测点击第二次被拒绝
+- **结果**：作答成功后选项置灰并提示「本题已提交（A），不可重复作答」，记录存 `isad_classflow_submitted_v1`，刷新后仍不可重复提交。
+
+## 9. `8d93472` docs：补充详细设计说明书
+
+- **改动文件**：`04-详细设计.md`
+- **为什么改**：阶段四要求数据/时序/界面/安全四类设计证据，且需与已实现代码一一对应。
+- **验证**：文档 §5「与代码的对应」中的函数名与行号逐条 `grep` 复核。
+- **结果**：ER 图 6 实体、两张表 DDL、两张时序图、状态图覆盖 3 类异常态、威胁模型与三方案对比齐备。
+
+---
+
+## 附：一键回归
+
+```bash
+cd isad-classflow-2503408029
+node --check classflow.js && node --check classflow-cloud.js
+node test/roster-core.test.js && node test/stats.test.js && \
+node test/archive.test.js && node test/live-sync.test.js
+```
+
+预期：4 套测试分别输出 33 / 23 / 36 / 9 项，失败 0。
