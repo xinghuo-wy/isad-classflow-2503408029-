@@ -756,14 +756,16 @@
     previewCtx.result = res;
 
     var sidCol = mapping.学号, majorCol = mapping.专业;
+    var offset = previewCtx.parsed.hasHeader ? 1 : 0;
     Array.prototype.forEach.call(box.querySelectorAll("tbody tr[data-line]"), function(tr){
       var line = parseInt(tr.getAttribute("data-line"), 10);
       var mk = res.marks[line] || {type: "ok"};
+      var rawRow = previewCtx.parsed.rows[line - 1 - offset] || [];
       tr.className = mk.type === "ok" ? "" : ("cf-row-" + mk.type);
       tr.title = mk.reason || "";
       for(var c = 0; c < tr.children.length; c++){
         var td = tr.children[c];
-        td.textContent = td.getAttribute("data-raw") || "";
+        td.textContent = rawRow[c] == null ? "" : String(rawRow[c]);
         td.className = "";
         if(mk.type !== "ok" && c === sidCol) td.className = "cf-cell-bad";
         if(c === majorCol && !td.textContent.trim()){
@@ -811,7 +813,7 @@
     var body = parsed.rows.map(function(row, i){
       var line = i + 1 + offset;
       return '<tr data-line="' + line + '">' + row.map(function(c, ci){
-        return '<td data-col="' + ci + '" data-raw="' + esc(c) + '">' + esc(c) + "</td>";
+        return '<td data-col="' + ci + '">' + esc(c) + "</td>";
       }).join("") + "</tr>";
     }).join("");
     box.innerHTML =
