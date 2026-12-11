@@ -130,6 +130,14 @@
 - **验证**：`curl` 实测 ping/write/read，中文与换行正确、目录自动创建；`node --check`；`node tools/run-tests.js`（101 + 54 项全通过）。
 - **结果**：起服务后归档与答题记录都零交互落盘，演示不再被打断。
 
+## 16. 本次提交 chore：可移植性收口（干净副本全功能实测）
+
+- **改动文件**：`.gitattributes`、`tools/serve.py`、`启动演示.sh`、`启动演示.cmd`、`07-部署交付.md`、`05-实施成果/说明.md`、`00-交付清单.md`
+- **为什么改**：要求「别人从 GitHub 下载到本地也能全功能运行」。审计发现三个硬伤：① `启动演示.cmd` 是 LF 换行，Windows cmd 可能拒绝执行；② 原先只有 Windows 入口；③ 无 `.gitattributes`，换行在跨平台克隆时可能被改写。
+- **关键实现**：`*.cmd`/`*.ps1` 固定 CRLF、`*.sh`/`*.py` 固定 LF；新增 `tools/serve.py`（Python 标准库，提供与 PowerShell 版一致的 `/api/ping`、`/api/write`、`/api/read`）与 `启动演示.sh`；`serve.py` 支持 `CF_NO_BROWSER=1` 便于脚本化验证。
+- **验证**：用 `tar` 导出一份**不含 `.git` 的干净副本**（1272 个文件 / 155 MB）并实测——4 套 Node 测试 101 项、浏览器套件 54 项全通过；`tools/serve.py` 起服务后 `demo.html`、`mock/lab.html`、`test/browser-suite.html`、教材首页均 200；`/api/write` 成功在副本内创建 `课堂记录/2026-12-11-ISAD/`，`/api/read` 读回中文正确；`images/`、`vendor/`、`选课名单.json` 均 200。
+- **结果**：换一台机器、只拿仓库文件即可全功能运行；Windows 与 macOS/Linux 均有入口。
+
 ---
 
 ## 附：一键回归
