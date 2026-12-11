@@ -484,6 +484,7 @@ body.cf-lock{overflow:hidden}
 .cf-archive-bar .cf-sub{margin:0;font-size:12px}
 /* 云端同步状态：正常 / 降级 / 已暂停 */
 .cf-live-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#1F6B5C;background:#eef8f4;border:1px solid #a8d8c8;border-radius:8px;padding:6px 10px;margin:8px 0 10px}
+.cf-live-status.is-idle{color:#5b6b73;background:#f2f5f6;border-color:#dde5e8}
 .cf-live-status.is-degraded{color:#8a3b31;background:#fdecec;border-color:#e2b3ad}
 .cf-live-status .cf-btn{padding:2px 9px;font-size:12px}
 .cf-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}

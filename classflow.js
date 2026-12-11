@@ -1179,6 +1179,10 @@
     el.className = "cf-live-status" + (degraded ? " is-degraded" : "");
     el.innerHTML = esc(text) + (withRetry ? ' <button type="button" class="cf-btn ghost" data-cf-modal="liveRetry">立即重试</button>' : "");
   }
+  function forceIdleStyle(){
+    var el = byId("cfLiveStatus");
+    if(el) el.className = "cf-live-status is-idle";
+  }
   function markSyncOk(){
     state.live.fails = 0;
     liveStatus("同步正常 · 每 2 秒自动拉取", false, false);
@@ -1186,7 +1190,8 @@
   function refreshLiveStatus(){
     if(!state.live.running){
       var paused = state.live.fails >= 5;
-      liveStatus(paused ? ("同步已暂停（连续 " + state.live.fails + " 次失败）") : "尚未开始同步", paused, paused);
+      liveStatus(paused ? ("同步已暂停（连续 " + state.live.fails + " 次失败）") : "尚未开始同步（未进入课堂或身份已失效）", paused, paused);
+      if(!paused) forceIdleStyle();
       return;
     }
     if(state.live.fails >= 2){ liveStatus("同步中断，自动重试中（第 " + state.live.fails + " 次）", true, false); return; }
@@ -1302,6 +1307,7 @@
       '<h4 class="cf-h4">已发布题目</h4><div id="cfLiveQuestionList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>';
     var foot = '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("课堂互动 · 教师端", body, foot);
+    if(!state.live.running) startLiveSync();
     refreshLiveStatus();
     refreshTeacherList();
     var mb = state.modal.querySelector(".cf-modal-body");
@@ -1770,6 +1776,7 @@
       '<h4 class="cf-h4">当前题目</h4><div id="cfLiveQuestion" class="cf-q-card"><div class="cf-empty">等待教师发布题目…</div></div>' +
       '<p class="cf-sub">弹幕与题目每 2 秒自动同步；无需刷新页面。</p>';
     openModal("课堂互动 · 学生端", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+    if(!state.live.running) startLiveSync();
     refreshLiveStatus();
     var f = byId("cfLiveDmText");
     f.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); sendLive(); } });
