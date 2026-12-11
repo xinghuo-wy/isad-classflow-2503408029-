@@ -46,6 +46,8 @@
   var GH_BRANCH = "main";
   var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
   var SUBMIT_KEY = "isad_classflow_submitted_v1";
+  var TEACHER_CODE_KEY = "isad_classflow_teacher_code_v1";
+  var DEFAULT_TEACHER_CODE = "123456";
   var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
   var STATUS_CODE = {"正常":"normal", "请假":"leave", "缺勤":"absent", "迟到":"late", "早退":"early", "其他":"other"};
   /* 学号规则：8–12 位纯数字（教务系统学号为 10 位，留出 8–12 的兼容区间） */
@@ -692,6 +694,8 @@
       else if(a === "saveStats") saveStatsToFolder();
       else if(a === "exportStats") exportStatsCsv();
       else if(a === "save") openUploadModal();
+      else if(a === "changeCode") openTeacherCodePanel();
+      else if(a === "doChangeCode") performTeacherCodeChange();
       else if(a === "archiveOpen") openArchivePanel();
       else if(a === "archiveCommit") commitArchive();
       else if(a === "archiveDir") writeArchiveToDir();
@@ -936,7 +940,6 @@
     state.roster.更新时间 = new Date().toLocaleString("zh-CN");
     saveLocal();
     var json = rosterJson();
-    downloadJson(json);
     showImportSuccess(res, json);
   }
   function showImportSuccess(res, json){
@@ -945,7 +948,8 @@
     m.querySelector(".cf-modal-title").textContent = "导入完成";
     var body =
       '<div class="cf-ok"><b>✓ 成功 ' + c.ok + " 行 / 跳过 " + c.skipped + " 行</b>" +
-      "<p>已生成 <code>选课名单.json</code>，包含序号、学号、姓名、专业（另含状态、备注），并自动下载了一份。</p>" +
+      "<p>名单已保存到本机（刷新页面不丢失），含序号、学号、姓名、专业（另含状态、备注）。</p>" +
+      '<p class="cf-sub">需要落盘时，用下方「写入本地目录」或「上传到线上仓库」；仅在确实需要单个文件时才点「下载 JSON」。</p>' +
       (res.majorMissing ? "<p>" + res.majorMissing + " 行专业为空，已统一填「" + MAJOR_FALLBACK + "」。</p>" : "") +
       '<p class="cf-sub">点击下方「上传到线上仓库」，用有写权限的 GitHub 令牌即可把 <code>选课名单.json</code> 直接提交到线上仓库；也可写入本地目录或下载后手动提交。</p></div>';
     if(res.skipped.length){
@@ -1096,7 +1100,7 @@
       '<label class="cf-field"><span>课堂号</span><input id="cfLiveRoom" type="text" maxlength="24" value="' + esc(cloud().config.defaultRoom) + '" placeholder="ISAD"></label>' +
       '<label class="cf-field"><span>昵称 / 姓名</span><input id="cfLiveName" type="text" maxlength="40" placeholder="例如：张三"></label>' +
       '<div id="cfTeacherGate" hidden><label class="cf-field"><span>教师口令</span><input id="cfTeacherCode" type="password" autocomplete="off" placeholder="教师演示口令"></label>' +
-      '<p class="cf-sub">教师口令仅用于本机切换演示角色，不写入云端、不作安全鉴权。</p></div>';
+      '<p class="cf-sub">教师口令默认 <code>' + DEFAULT_TEACHER_CODE + '</code>，可由教师自行修改；仅用于本机切换演示角色，不写入云端、不作安全鉴权。</p></div>';
     var foot =
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
       '<button type="button" class="cf-btn" data-cf-modal="liveEnter">进入课堂</button>';
@@ -1109,7 +1113,7 @@
     var room = byId("cfLiveRoom").value.trim();
     var name = byId("cfLiveName").value.trim();
     if(!name){ toast("请输入昵称", "warn"); return; }
-    if(role === "teacher" && !cloud().checkTeacherCode(byId("cfTeacherCode").value)){
+    if(role === "teacher" && !verifyTeacherCode(byId("cfTeacherCode").value)){
       toast("教师口令不正确", "warn"); return;
     }
     cloud().setIdentity(role, room, name);
@@ -1255,7 +1259,8 @@
     var body =
       '<div class="cf-live-head"><span class="cf-badge teacher">教师端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
-      '<div class="cf-archive-bar"><button type="button" class="cf-btn" data-cf-modal="archiveOpen">结束课堂并归档</button>' +
+      '<div class="cf-archive-bar"><button type="button" class="cf-btn ghost" data-cf-modal="changeCode">修改教师口令</button>' +
+      '<button type="button" class="cf-btn" data-cf-modal="archiveOpen">结束课堂并归档</button>' +
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
       '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
       '<h4 class="cf-h4">发布随堂题</h4>' +
@@ -1413,6 +1418,29 @@
     }).join("");
   }
 
+  /* 教师口令：默认 123456，可由教师在本机修改。
+     存储形式为 sha256(口令|盐)，不保存明文；校验只在本机进行，
+     作用是把「演示角色」与「学生」区分开，不构成服务端鉴权。 */
+  function teacherCodeState(){
+    try {
+      var raw = localStorage.getItem(TEACHER_CODE_KEY);
+      var o = raw ? JSON.parse(raw) : null;
+      return (o && o.hash && o.salt) ? o : null;
+    } catch(e){ return null; }
+  }
+  function isDefaultTeacherCode(){ return !teacherCodeState(); }
+  function setTeacherCode(code){
+    var salt = sha256Hex(String(Date.now()) + "|" + Math.random()).slice(0, 8);
+    var rec = {hash: sha256Hex(trim(code) + "|" + salt), salt: salt, updatedAt: new Date().toISOString()};
+    try { localStorage.setItem(TEACHER_CODE_KEY, JSON.stringify(rec)); return true; } catch(e){ return false; }
+  }
+  function verifyTeacherCode(code){
+    var input = trim(code);
+    if(!input) return false;
+    var st = teacherCodeState();
+    if(!st) return input === DEFAULT_TEACHER_CODE;
+    return sha256Hex(input + "|" + st.salt) === st.hash;
+  }
   function maskStudentId(sid){
     var s = trim(sid);
     if(!s) return "";
@@ -1876,6 +1904,31 @@
       });
     });
   }
+  function openTeacherCodePanel(){
+    var body =
+      '<p class="cf-sub">当前为' + (isDefaultTeacherCode() ? '<b>默认口令 ' + DEFAULT_TEACHER_CODE + '</b>，建议修改' : '<b>自定义口令</b>') +
+      '。口令只保存在本机（以哈希形式），不写入云端、不上传到仓库。</p>' +
+      '<label class="cf-field"><span>原口令</span><input id="cfCodeOld" type="password" autocomplete="off" placeholder="输入当前口令"></label>' +
+      '<label class="cf-field"><span>新口令</span><input id="cfCodeNew" type="password" autocomplete="off" placeholder="4–20 位，建议不要用纯数字"></label>' +
+      '<label class="cf-field"><span>确认新口令</span><input id="cfCodeNew2" type="password" autocomplete="off" placeholder="再输一次"></label>' +
+      '<p class="cf-sub" id="cfCodeState">修改后立即生效；忘记口令可在浏览器控制台执行 <code>localStorage.removeItem("isad_classflow_teacher_code_v1")</code> 重置为默认值。</p>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
+      '<button type="button" class="cf-btn" data-cf-modal="doChangeCode">保存新口令</button>';
+    openModal("修改教师口令", body, foot);
+  }
+  function performTeacherCodeChange(){
+    var oldV = (byId("cfCodeOld") || {}).value || "";
+    var n1 = (byId("cfCodeNew") || {}).value || "";
+    var n2 = (byId("cfCodeNew2") || {}).value || "";
+    if(!verifyTeacherCode(oldV)){ toast("原口令不正确", "warn"); return; }
+    if(n1.length < 4 || n1.length > 20){ toast("新口令需为 4–20 位", "warn"); return; }
+    if(n1 !== n2){ toast("两次输入的新口令不一致", "warn"); return; }
+    if(n1 === trim(oldV)){ toast("新口令与原口令相同", "warn"); return; }
+    if(!setTeacherCode(n1)){ toast("本机存储不可用，修改失败", "warn"); return; }
+    closeModal();
+    toast("教师口令已更新（本机生效）");
+  }
   function openArchivePanel(){
     if(!hasRoster()){ toast("请先导入选课名单，再归档课堂数据", "warn"); return; }
     openModal("归档课堂数据", '<div class="cf-empty">正在汇总本节课数据…</div>',
@@ -2015,6 +2068,8 @@
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,
     buildArchiveFiles: buildArchiveFiles,
+    verifyTeacherCode: verifyTeacherCode,
+    defaultTeacherCode: function(){ return DEFAULT_TEACHER_CODE; },
     takeFresh: takeFresh
   };
 })();

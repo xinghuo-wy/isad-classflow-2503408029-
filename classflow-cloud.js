@@ -14,7 +14,7 @@
     publishableKey: "wbpk_toVO64kJ8hHUM8rxfKeMGi_DJbJQYTwlr8gceOzDv9EeggtRH553m6N",
     sdkLocal: "../vendor/workbuddy-cloud-sdk.global.js",
     sdkCdn: "https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js",
-    teacherCode: "isad-teacher-2026",
+    teacherCode: "123456",   /* 默认口令；实际校验在 classflow.js 的 verifyTeacherCode()，此处仅作兼容保留 */
     defaultRoom: "ISAD",
     pollMs: 2000
   };
@@ -81,6 +81,7 @@
     state.identity = null;
     try { localStorage.removeItem(ID_KEY); } catch(e){}
   }
+  /* 兼容旧调用；新代码请用 classflow.js 的 verifyTeacherCode()（支持本机改口令） */
   function checkTeacherCode(code){ return trim(code) === CFG.teacherCode; }
 
   /* ---------------- 弹幕 ---------------- */

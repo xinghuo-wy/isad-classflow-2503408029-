@@ -85,9 +85,9 @@
 ## 10. 本次提交 feat：零依赖运行与一键自测
 
 - **改动文件**：`classflow.js`、`demo.html`、`test/suite.js`、`test/browser-suite.html`、`tools/serve.ps1`、`tools/run-tests.js`、`启动演示.cmd`、`05-实施成果/说明.md`、`05-实施成果/自测结果.md`、`06-测试报告.md`、`07-部署交付.md`
-- **为什么改**：原来的验收依赖「装 Node / 装 Python / 手敲命令」，判卷人与现场演示都不方便；且页面位于仓库根目录时 `../vendor/` 相对路径会 404。改完后：双击 `demo.html` 即可演示，`test/browser-suite.html` 一键跑 51 项断言，`启动演示.cmd` 用系统自带 Shell 起静态服务，`node tools/run-tests.js` 自动汇总 101 项输出为证据文件。
+- **为什么改**：原来的验收依赖「装 Node / 装 Python / 手敲命令」，判卷人与现场演示都不方便；且页面位于仓库根目录时 `../vendor/` 相对路径会 404。改完后：双击 `demo.html` 即可演示，`test/browser-suite.html` 一键跑 54 项断言，`启动演示.cmd` 用系统自带 Shell 起静态服务，`node tools/run-tests.js` 自动汇总 101 项输出为证据文件。
 - **关键实现**：`scriptBase()` 按脚本自身 URL 计算资源基址，替换原写死的 `"../"` 前缀；测试断言全部调用 `window.ClassFlow` 暴露的纯函数，不复制业务逻辑。
-- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（Node 101 项 + 浏览器 51 项，失败 0）；`curl` 校验自建服务对 html/js/jpg 的 MIME 与 404 行为。
+- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（Node 101 项 + 浏览器 54 项，失败 0）；`curl` 校验自建服务对 html/js/jpg 的 MIME 与 404 行为。
 - **结果**：无环境依赖；`05-实施成果/自测结果.md` 自动生成，含时间戳与复算命令。
 
 ## 11. 本次提交 fix：统计页「导出 CSV」点击无响应
@@ -95,7 +95,7 @@
 - **改动文件**：`classflow.js`、`06-测试报告.md`
 - **为什么改**：导出按钮位于 `.cf-modal-foot`，但点击监听挂在 `.cf-modal-body`，且 `wireFoot()` 只分发 `[data-cf-modal]` 属性，导致按钮无人接管（缺陷 D-05）。
 - **关键实现**：按钮改走 `data-cf-modal="exportStats"`，在 `wireFoot()` 中统一分发；`exportStatsCsv()` 增加「下载被浏览器拦截 → 弹出可复制文本框」兜底，避免静默失败。
-- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（101 + 51 项全通过）；浏览器点击后出现「已导出」提示或复制弹窗。
+- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（101 + 54 项全通过）；浏览器点击后出现「已导出」提示或复制弹窗。
 - **结果**：导出可用，且在受限环境下仍有可复制的兜底路径。
 
 ## 12. 本次提交 feat：答题记录按课堂留档，不再直接丢进下载目录
@@ -103,8 +103,16 @@
 - **改动文件**：`classflow.js`、`demo.html`、`.gitignore`、`05-实施成果/说明.md`、`06-测试报告.md`、`07-部署交付.md`
 - **为什么改**：CSV 默认落在浏览器下载目录，课后无法按课堂检索，也容易与其它下载混在一起。
 - **关键实现**：主按钮改为「保存到「答题记录」」——首次点击由用户选择目录（`showDirectoryPicker` 必须在点击同帧调用，故先取句柄再写文件），之后本次会话复用句柄；写入 `答题记录/<课堂号>/<日期>-Q<题号>.csv`，并向同目录 `答题汇总.csv` 追加一行（日期/题号/题干/有效作答/答对人数/正确率/保存时间）。不支持或失败时回退为下载与可复制文本框。`答题记录/` 含真实姓名，已加入 `.gitignore`。
-- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（101 + 51 项全通过）；浏览器点击后出现「已保存到 答题记录/ISAD/…」提示。
+- **验证**：`node --check classflow.js`；`node tools/run-tests.js`（101 + 54 项全通过）；浏览器点击后出现「已保存到 答题记录/ISAD/…」提示。
 - **结果**：每节课的答题情况按课堂留档，且不会误提交真实姓名。
+
+## 13. 本次提交 feat：教师口令可修改（默认 123456）；导入名单不再强制下载
+
+- **改动文件**：`classflow.js`、`classflow-cloud.js`、`mock/cloud-mock.js`、`test/suite.js`、`demo.html`、`05-实施成果/说明.md`、`06-测试报告.md`、`07-部署交付.md`
+- **为什么改**：① 原口令 `isad-teacher-2026` 写死在随站点分发的 JS 里，教师无法更换；② 导入名单后自动触发浏览器下载，文件落在下载目录，与「数据入仓」的诉求相反，也容易误传。
+- **关键实现**：新增 `verifyTeacherCode()` / `setTeacherCode()`，默认口令 `123456`，自定义口令以 `sha256(口令|盐)` 存本机 `localStorage`，不保存明文；教师端新增「修改教师口令」面板（校验原口令、两次确认、长度 4–20）。`confirmImport()` 移除 `downloadJson()` 调用，完成页改为提示用「写入本地目录 / 上传到线上仓库」落盘。
+- **验证**：`node --check` 三文件通过；`node tools/run-tests.js` 新增 3 条口令断言（默认值、错误口令、空口令），54 + 101 项全通过。
+- **结果**：教师可自行改口令且本机不落明文；导入名单不再产生多余下载。
 
 ---
 

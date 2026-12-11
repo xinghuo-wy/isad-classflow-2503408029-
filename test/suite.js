@@ -91,6 +91,11 @@
     ok("脱敏", "同号同盐结果一致", CF.studentKeyOf("2503408029", "s") === CF.studentKeyOf("2503408029", "s"));
     ok("脱敏", "换盐后结果不同", CF.studentKeyOf("2503408029", "s") !== CF.studentKeyOf("2503408029", "s2"));
 
+    /* ---- 教师口令 ---- */
+    eq("口令", "默认口令为 123456", CF.defaultTeacherCode(), "123456");
+    ok("口令", "错误口令被拒绝", CF.verifyTeacherCode("definitely-wrong") === false);
+    ok("口令", "空口令被拒绝", CF.verifyTeacherCode("") === false);
+
     /* ---- 名单校验 ---- */
     var parsed = CF.parseText(SAMPLE);
     var mapping = CF.guessMapping(parsed);
