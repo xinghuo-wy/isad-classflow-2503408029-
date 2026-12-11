@@ -27,7 +27,6 @@
   var XLSX_LIB = BASE + "vendor/xlsx.full.min.js";
   var REPO_FILE = "选课名单.json";
   var DB_NAME = "isad-classflow";
-  var GH_API = "https://api.github.com/repos/DSDH-Python/ISAD";
   var REPO_CFG_KEY = "isad_classflow_repo_cfg_v1";
   function repoCfg(){
     try {
@@ -43,6 +42,7 @@
     return o;
   }
   function ghApi(){ var c = repoCfg(); return "https://api.github.com/repos/" + c.owner + "/" + c.name; }
+  function ownerRepoLabel(){ var c = repoCfg(); return c.owner + "/" + c.name; }
   var GH_BRANCH = "main";
   var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
   var SUBMIT_KEY = "isad_classflow_submitted_v1";
@@ -71,8 +71,7 @@
     rosterView: {filter:"全部", keyword:""},
     xlsxPromise: null,
     githubToken: "",
-    answerDir: null,
-    archiveDir: null,
+    recordRoot: null,
     apiWrite: null,
     live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
       running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}}
@@ -401,78 +400,78 @@
       });
     }).catch(function(){ return false; });
   }
-  function getRepoHandle(){
-    return openDb().then(function(db){
-      return new Promise(function(resolve, reject){
-        var req = db.transaction("settings", "readonly").objectStore("settings").get("repoDir");
-        req.onsuccess = function(){ resolve(req.result || null); };
-        req.onerror = function(){ reject(req.error); };
+  /* ---------------- 记录写入：统一入口 ----------------
+     三处写入（课堂记录 / 答题记录 / 名单记录）共用同一套规则：
+     ① 默认写到项目内的同名子目录，由本地服务（/api/write）直写，不需要选择目录；
+     ② 可一键切换到自定义目录，文件仍落在同名子目录下；
+     ③ 两者都不可用时退化为下载。 */
+  var RECORD_DIR = {archive: "课堂记录", answers: "答题记录", roster: "名单记录"};
+
+  function recordRootLabel(){
+    if(state.recordRoot) return "自定义目录：" + esc(state.recordRoot.name || "已选择");
+    return "项目内（<code>课堂记录/</code>、<code>答题记录/</code>、<code>名单记录/</code>）";
+  }
+  function refreshRecordState(){
+    ["cfArchiveDirState", "cfRepoState"].forEach(function(id){
+      var el = byId(id);
+      if(el) el.innerHTML = "保存位置：" + recordRootLabel();
+    });
+  }
+  function restoreRecordRoot(){
+    getSetting("recordRoot").then(function(h){ if(h) state.recordRoot = h; });
+  }
+  function toggleRecordRoot(){
+    if(state.recordRoot){
+      state.recordRoot = null;
+      setSetting("recordRoot", null);
+      toast("已切回项目内：课堂记录/、答题记录/、名单记录/");
+      refreshRecordState();
+      return;
+    }
+    if(!window.showDirectoryPicker){
+      toast("当前浏览器不支持选择目录，保持项目内写入", "warn");
+      return;
+    }
+    window.showDirectoryPicker({id:"isad-record-root", mode:"readwrite"}).then(function(picked){
+      state.recordRoot = picked;
+      return setSetting("recordRoot", picked);
+    }).then(function(){
+      toast("已切换到自定义目录：" + ((state.recordRoot && state.recordRoot.name) || "所选目录"));
+      refreshRecordState();
+    }).catch(function(e){
+      if(e && e.name === "AbortError"){ toast("已取消", "warn"); return; }
+      toast("选择目录失败：" + (e.message || "浏览器限制"), "warn");
+    });
+  }
+  function writeRecords(folder, files){
+    if(state.recordRoot){
+      var prefixed = {};
+      Object.keys(files).forEach(function(k){ prefixed[folder + "/" + k] = files[k]; });
+      return writeFilesUnder(state.recordRoot, prefixed).then(function(){
+        return {count: Object.keys(files).length, target: (state.recordRoot.name || "所选目录") + "/" + folder};
       });
-    }).catch(function(){ return null; });
-  }
-  function setRepoHandle(handle){
-    return openDb().then(function(db){
-      return new Promise(function(resolve, reject){
-        var tx = db.transaction("settings", "readwrite");
-        tx.objectStore("settings").put(handle, "repoDir");
-        tx.oncomplete = function(){ resolve(true); };
-        tx.onerror = function(){ reject(tx.error); };
-      });
-    }).catch(function(){ return false; });
-  }
-  function canWrite(handle){
-    if(!handle || !handle.queryPermission) return Promise.resolve(false);
-    return handle.queryPermission({mode:"readwrite"}).then(function(p){ return p === "granted"; }).catch(function(){ return false; });
-  }
-  function askWrite(handle){
-    if(!handle || !handle.requestPermission) return Promise.resolve(false);
-    return handle.requestPermission({mode:"readwrite"}).then(function(p){ return p === "granted"; }).catch(function(){ return false; });
-  }
-  function writeToDir(handle, text){
-    return handle.getFileHandle(REPO_FILE, {create:true})
-      .then(function(fh){ return fh.createWritable(); })
-      .then(function(w){ return w.write(text).then(function(){ return w.close(); }); });
-  }
-  function updateRepoState(){
-    var el = byId("cfRepoState");
-    if(!el) return;
-    if(!window.showDirectoryPicker){ el.textContent = "本地目录：当前浏览器不支持直接写入，可使用下载方式。"; return; }
-    getRepoHandle().then(function(h){
-      if(!h){ el.textContent = "本地目录：尚未绑定，点「写入本地目录」时选择 ISAD 仓库根目录。"; return; }
-      canWrite(h).then(function(ok){
-        el.textContent = ok ? "本地目录：已绑定，可一键写入 " + REPO_FILE + "。" : "本地目录：已绑定，写入时会请求重新授权。";
+    }
+    return apiAvailable().then(function(ok){
+      if(!ok) throw new Error("没有可用的本地写入通道");
+      return apiWriteFiles(folder, files).then(function(res){
+        return {count: res.count, target: folder};
       });
     });
   }
-  function saveToRepo(forcePick){
+  function readRecord(folder, rel){
+    if(state.recordRoot) return readTextUnder(state.recordRoot, (folder + "/" + rel).split("/"));
+    return apiReadFile(folder + "/" + rel);
+  }
+
+  function saveToRepo(){
     var text = rosterJson();
     if(!hasRoster()){ openImport(); return; }
-    if(!window.showDirectoryPicker){
+    writeRecords(RECORD_DIR.roster, {"选课名单.json": text}).then(function(res){
+      toast("已写入 " + res.target + "/选课名单.json");
+      refreshRecordState();
+    }).catch(function(){
       downloadJson(text);
-      toast("当前浏览器不支持直接写入目录，已下载 " + REPO_FILE);
-      return;
-    }
-    getRepoHandle().then(function(handle){
-      if(forcePick || !handle) return null;
-      return canWrite(handle).then(function(ok){
-        if(ok) return handle;
-        return askWrite(handle).then(function(ok2){ return ok2 ? handle : null; });
-      });
-    }).then(function(handle){
-      if(handle) return handle;
-      return window.showDirectoryPicker({id:"isad-repo", mode:"readwrite"}).then(function(picked){
-        return setRepoHandle(picked).then(function(){ return picked; });
-      });
-    }).then(function(handle){
-      if(!handle) return;
-      return writeToDir(handle, text).then(function(){
-        toast("已写入仓库目录：" + REPO_FILE);
-        updateRepoState();
-      });
-    }).catch(function(e){
-      if(e && e.name === "AbortError"){ toast("已取消导出", "warn"); return; }
-      downloadJson(text);
-      toast("直接写入失败，已改为下载 JSON", "warn");
+      toast("无法写入本地，已改为下载 选课名单.json", "warn");
     });
   }
   function loadXlsxLib(){
@@ -573,7 +572,12 @@
   function openUploadModal(){
     var token = getToken();
     var body =
-      '<p class="cf-sub">将当前名单直接提交到线上仓库 <code>' + esc(repoCfg().owner + "/" + repoCfg().name) + '</code> → <code>' + REPO_FILE + '</code>（<code>' + esc(repoCfg().branch) + '</code> 分支）。</p>' +
+      '<p class="cf-sub">当前仓库：<code>' + esc(repoCfg().owner + "/" + repoCfg().name) + '</code> → <code>' + REPO_FILE + '</code>（<code>' + esc(repoCfg().branch) + '</code> 分支）。</p>' +
+      '<div class="cf-repo-cfg">' +
+        '<label class="cf-field"><span>仓库 owner</span><input id="cfRepoOwner" type="text" placeholder="例如 xinghuo-wy" value="' + esc(repoCfg().owner) + '"></label>' +
+        '<label class="cf-field"><span>仓库名</span><input id="cfRepoName" type="text" placeholder="例如 isad-classflow-2503408029" value="' + esc(repoCfg().name) + '"></label>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="saveRepo">保存仓库设置</button>' +
+      '</div>' +
       '<label class="cf-field"><span>GitHub Personal Access Token</span>' +
         '<input type="password" id="cfToken" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" value="">' +
       '</label>' +
@@ -603,7 +607,7 @@
       status.textContent = "正在提交到 GitHub…";
       return putOnline(token, text, sha);
     }).then(function(res){
-      var url = res.html_url || ("https://github.com/DSDH-Python/ISAD/blob/" + GH_BRANCH + "/" + ghPath());
+      var url = res.html_url || ("https://github.com/" + ownerRepoLabel() + "/blob/" + repoCfg().branch + "/" + ghPath());
       status.innerHTML = '✓ 已上传并提交 · <a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看线上文件 →</a>';
       status.className = "cf-sub cf-ok-inline";
       toast("已上传到线上仓库");
@@ -723,12 +727,19 @@
       else if(a === "saveStats") saveStatsToFolder();
       else if(a === "exportStats") exportStatsCsv();
       else if(a === "save") openUploadModal();
+      else if(a === "saveRepo"){
+        var ow = byId("cfRepoOwner"), nm = byId("cfRepoName");
+        if(!ow || !nm || !ow.value.trim() || !nm.value.trim()){ toast("请填写仓库 owner 与仓库名", "warn"); return; }
+        setRepoCfg(ow.value, nm.value, repoCfg().branch);
+        toast("已保存仓库设置：" + ownerRepoLabel());
+        openUploadModal();
+      }
       else if(a === "changeCode") openTeacherCodePanel();
       else if(a === "doChangeCode") performTeacherCodeChange();
       else if(a === "archiveOpen") openArchivePanel();
       else if(a === "archiveCommit") commitArchive();
       else if(a === "archiveDir") writeArchiveToDir();
-      else if(a === "archiveRebind") pickArchiveDir();
+      else if(a === "recordRoot") toggleRecordRoot();
       else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -736,7 +747,7 @@
       else if(a === "roster") openRoster();
       else if(a === "import") openImport();
       else if(a === "reload") loadFromRepo(false).catch(function(){});
-      else if(a === "rebind") saveToRepo(true);  /* 本地目录备用路径 */
+      else if(a === "rebind") toggleRecordRoot();
       else if(a === "send"){
         var input = byId("cfDanmakuText");
         if(input && input.value.trim()){ shoot(input.value.trim()); input.value = ""; input.focus(); }
@@ -799,7 +810,7 @@
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
       '<button type="button" class="cf-btn" id="cfParse">解析并预览</button>';
     var m = openModal("导入选课名单", body, foot);
-    updateRepoState();
+    refreshRecordState();
 
     byId("cfFile").addEventListener("change", function(e){
       var file = e.target.files && e.target.files[0];
@@ -1071,12 +1082,12 @@
       '<button type="button" class="cf-btn" data-cf-modal="save">上传到线上仓库</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="localSave">写入本地目录</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="download">下载 JSON</button>' +
-      '<button type="button" class="cf-btn ghost" data-cf-modal="rebind">换本地目录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="recordRoot">保存位置</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="reload">从仓库载入</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="import">重新导入</button>' +
       '<button type="button" class="cf-btn danger" data-cf-modal="clear">清空名单</button>';
     var m = openModal("全班名单 · 考勤标记", body, foot);
-    updateRepoState();
+    refreshRecordState();
     var mb = m.querySelector(".cf-modal-body");
     mb.addEventListener("input", function(e){
       if(e.target.id === "cfSearch"){
@@ -1636,24 +1647,13 @@
       var foot =
         '<button type="button" class="cf-btn" data-cf-modal="saveStats"' + dis + '>保存到「答题记录」</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="exportStats"' + dis + '>下载 CSV</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="recordRoot">保存位置</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
       openModal("答题统计", body, foot);
     }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
   }
   function statsFileName(){
     return (lastStats.date || "未定日期") + "-Q" + lastStats.qid + ".csv";
-  }
-  function writeTextUnder(root, parts, text){
-    var walk = Promise.resolve(root);
-    for(var i = 0; i < parts.length - 1; i++){
-      (function(dir){
-        walk = walk.then(function(h){ return h.getDirectoryHandle(dir, {create:true}); });
-      })(parts[i]);
-    }
-    return walk
-      .then(function(dirH){ return dirH.getFileHandle(parts[parts.length - 1], {create:true}); })
-      .then(function(fh){ return fh.createWritable(); })
-      .then(function(w){ return w.write(text).then(function(){ return w.close(); }); });
   }
   function readTextUnder(root, parts){
     var walk = Promise.resolve(root);
@@ -1672,28 +1672,9 @@
      <root>/答题记录/<课堂号>/<日期>-Q<题号>.csv  （每题一份明细）
      <root>/答题记录/<课堂号>/答题汇总.csv          （该课堂逐题追加，形成每节课总览）
      目录句柄首次由用户选择，之后记住；权限失效时会重新请求。 */
-  function writeStatsRecords(root){
-    var room = lastStats.room || "ISAD";
-    var parts = ["答题记录", room, statsFileName()];
-    var csvText = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
-    return writeTextUnder(root, parts, csvText).then(function(){
-      var summaryParts = ["答题记录", room, "答题汇总.csv"];
-      return readTextUnder(root, summaryParts).then(function(existing){
-        var header = "日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n";
-        var row = [lastStats.date, lastStats.qid, lastStats.stem, lastStats.s.total,
-          lastStats.s.correct,
-          lastStats.s.answerIndex === null ? "不可用" : pctOf(lastStats.s.correct, lastStats.s.total),
-          new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
-        return writeTextUnder(root, summaryParts, (existing || ("\uFEFF" + header)) + row);
-      });
-    }).then(function(){
-      toast("已保存到 答题记录/" + room + "/" + statsFileName());
-    });
-  }
-  function statsFilesForApi(existingSummary){
+  function statsFilesForSave(existingSummary){
     var room = lastStats.room || "ISAD";
     var rel = room + "/" + statsFileName();
-    var summaryRel = room + "/答题汇总.csv";
     var header = "日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n";
     var row = [lastStats.date, lastStats.qid, lastStats.stem, lastStats.s.total,
       lastStats.s.correct,
@@ -1701,55 +1682,20 @@
       new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
     var files = {};
     files[rel] = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
-    files[summaryRel] = (existingSummary || ("\uFEFF" + header)) + row;
+    files[room + "/答题汇总.csv"] = (existingSummary || ("\uFEFF" + header)) + row;
     return {files: files, rel: rel};
   }
   function saveStatsToFolder(){
     if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
-    apiAvailable().then(function(ok){
-      if(!ok){ saveStatsViaPicker(); return; }
-      var room = lastStats.room || "ISAD";
-      apiReadFile("答题记录/" + room + "/答题汇总.csv").then(function(existing){
-        var pack = statsFilesForApi(existing);
-        return apiWriteFiles("答题记录", pack.files).then(function(){
-          toast("已保存到 答题记录/" + pack.rel);
-        });
-      }).catch(function(err){
-        toast("写入失败：" + (err.message || "") + "，已改为下载 CSV", "warn");
-        exportStatsCsv();
-      });
-    });
-  }
-  function saveStatsViaPicker(){
-    if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
-    if(!window.showDirectoryPicker){
-      exportStatsCsv();
-      toast("当前浏览器不支持选择目录，已改为下载 CSV", "warn");
-      return;
-    }
     var room = lastStats.room || "ISAD";
-    /* 已经在本次会话选过目录：直接写入，避免再次弹窗 */
-    if(state.answerDir){
-      writeStatsRecords(state.answerDir).catch(function(){
-        state.answerDir = null;
-        toast("目录权限已失效，请重新选择保存位置", "warn");
+    readRecord(RECORD_DIR.answers, room + "/答题汇总.csv").then(function(existing){
+      var pack = statsFilesForSave(existing);
+      return writeRecords(RECORD_DIR.answers, pack.files).then(function(res){
+        toast("已保存到 " + res.target + "/" + pack.rel);
       });
-      return;
-    }
-    /* 关键：目录选择器必须在点击的同一帧内调用，不能等 IndexedDB 回调 */
-    window.showDirectoryPicker({id:"isad-answer-dir", mode:"readwrite"}).then(function(picked){
-      state.answerDir = picked;
-      return setSetting("answerDir", picked).then(function(){ return writeStatsRecords(picked); });
-    }).catch(function(e){
-      if(e && e.name === "AbortError"){ toast("已取消保存", "warn"); return; }
+    }).catch(function(err){
+      toast("写入失败：" + (err.message || "") + "，已改为下载 CSV", "warn");
       exportStatsCsv();
-      toast("无法写入所选目录，已改为下载 CSV", "warn");
-    });
-  }
-  function restoreAnswerDir(){
-    getSetting("answerDir").then(function(h){
-      if(!h) return;
-      state.answerDir = h;
     });
   }
   function exportStatsCsv(){
@@ -2023,11 +1969,11 @@
       '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>文件</th><th>行数</th><th>大小</th></tr></thead><tbody>' +
       rows + "</tbody></table></div>" +
       '<p class="cf-sub">学号已打码为 <code>2503****29</code>，跨表主键使用 <code>studentKey</code>；盐值只存本机，不入仓。</p>' +
-      '<p class="cf-sub" id="cfArchiveDirState">归档目录：' + archiveDirLabel() + "</p>";
+      '<p class="cf-sub" id="cfArchiveDirState">保存位置：' + recordRootLabel() + "</p>";
     var foot =
       '<button type="button" class="cf-btn" data-cf-modal="archiveCommit">提交到仓库</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="archiveDir">写入本地目录</button>' +
-      '<button type="button" class="cf-btn ghost" data-cf-modal="archiveRebind">更换目录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="recordRoot">保存位置</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="archiveBundle">下载归档包</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("归档课堂数据", body, foot);
@@ -2075,43 +2021,7 @@
   /* 归档目录：绑定一次后固定使用，再次点击不再弹窗。
      首次（或点「更换目录」时）由用户选择；目录句柄存 IndexedDB，刷新后仍生效。
      建议选择仓库根目录，文件会写到 <root>/data/classroom/<日期>-<课堂号>/。 */
-  function archiveDirLabel(){
-    if(state.apiWrite) return "<code>课堂记录/</code>（由本地服务直接写入，无需选择目录）";
-    if(!state.archiveDir) return "未绑定（未检测到本地写服务，首次点击时会要求选择目录）";
-    return esc(state.archiveDir.name || "已绑定") + " ── 在其下创建 <code>课堂记录/</code>";
-  }
-  function refreshArchiveDirState(){
-    var el = byId("cfArchiveDirState");
-    if(el) el.innerHTML = "归档目录：" + archiveDirLabel();
-  }
-  function restoreArchiveDir(){
-    getSetting("archiveDir").then(function(h){ if(h) state.archiveDir = h; });
-  }
-  function pickArchiveDir(){
-    if(!window.showDirectoryPicker){ toast("当前浏览器不支持选择目录", "warn"); return; }
-    window.showDirectoryPicker({id:"isad-archive-dir", mode:"readwrite"}).then(function(picked){
-      state.archiveDir = picked;
-      return setSetting("archiveDir", picked).then(function(){ return picked; });
-    }).then(function(){
-      toast("归档目录已绑定：" + (state.archiveDir.name || "所选目录"));
-      refreshArchiveDirState();
-    }).catch(function(e){
-      if(e && e.name === "AbortError"){ toast("已取消选择", "warn"); return; }
-      toast("选择目录失败：" + (e.message || "浏览器限制"), "warn");
-    });
-  }
-  function doWriteArchive(root, a){
-    var files = {};
-    Object.keys(a.files).forEach(function(p){
-      files["课堂记录/" + p.replace(/^data\/classroom\//, "")] = a.files[p];
-    });
-    return writeFilesUnder(root, files).then(function(){
-      toast("已写入 " + (root.name || "所选目录") + "/课堂记录/");
-      refreshArchiveDirState();
-      updateRepoState();
-    });
-  }
-  function archiveFilesUnderRoot(a){
+  function archiveFiles(a){
     var files = {};
     Object.keys(a.files).forEach(function(p){
       files[p.replace(/^data\/classroom\//, "")] = a.files[p];
@@ -2121,49 +2031,12 @@
   function writeArchiveToDir(){
     var a = lastArchive;
     if(!a) return;
-    apiAvailable().then(function(ok){
-      if(!ok){ writeArchiveViaPicker(a); return; }
-      apiWriteFiles("课堂记录", archiveFilesUnderRoot(a)).then(function(res){
-        toast("已写入 课堂记录/ 共 " + res.count + " 个文件");
-        refreshArchiveDirState();
-      }).catch(function(err){
-        toast("写入失败：" + (err.message || "") + "，已改为下载归档包", "warn");
-        downloadArchiveBundle();
-      });
-    });
-  }
-  function writeArchiveViaPicker(a){
-    if(!window.showDirectoryPicker){
+    writeRecords(RECORD_DIR.archive, archiveFiles(a)).then(function(res){
+      toast("已写入 " + res.target + "/ 共 " + res.count + " 个文件");
+      refreshRecordState();
+    }).catch(function(err){
+      toast("写入失败：" + (err.message || "") + "，已改为下载归档包", "warn");
       downloadArchiveBundle();
-      toast("当前浏览器不支持直接写入目录，已改为下载归档包", "warn");
-      return;
-    }
-    if(!state.archiveDir){
-      /* 首次：必须在点击同一帧内调用选择器 */
-      window.showDirectoryPicker({id:"isad-archive-dir", mode:"readwrite"}).then(function(picked){
-        state.archiveDir = picked;
-        return setSetting("archiveDir", picked).then(function(){ return doWriteArchive(picked, a); });
-      }).catch(function(e){
-        if(e && e.name === "AbortError"){ toast("已取消写入", "warn"); return; }
-        downloadArchiveBundle();
-        toast("无法写入所选目录，已改为下载归档包", "warn");
-      });
-      return;
-    }
-    /* 已绑定：直接写入；权限失效时借本次点击重新申请 */
-    var h = state.archiveDir;
-    canWrite(h).then(function(ok){
-      return ok ? true : askWrite(h);
-    }).then(function(granted){
-      if(!granted){
-        state.archiveDir = null;
-        toast("归档目录权限已失效，请点「更换目录」重新选择", "warn");
-        return;
-      }
-      return doWriteArchive(h, a);
-    }).catch(function(){
-      downloadArchiveBundle();
-      toast("写入失败，已改为下载归档包", "warn");
     });
   }
   function downloadArchiveBundle(){
@@ -2181,8 +2054,7 @@
     if(local) state.roster = local;
     else loadFromRepo(true).catch(function(){});
     state.live.submitted = loadSubmitted();
-    restoreAnswerDir();
-    restoreArchiveDir();
+    restoreRecordRoot();
     apiAvailable();
     initDock();
     if(cloud() && cloud().getIdentity()){

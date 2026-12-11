@@ -177,7 +177,7 @@
   }
 
   window.ClassFlowCloud = {
-    config: {defaultRoom: "ISAD", teacherCode: "123456", pollMs: 2000, mock: true},
+    config: {defaultRoom: "ISAD", pollMs: 2000, mock: true},
     ready: function(){ return Promise.resolve(true); },
     getIdentity: function(){ return identity(); },
     setIdentity: function(role, r, nickname){
@@ -186,7 +186,6 @@
       return id;
     },
     clearIdentity: function(){ try { localStorage.removeItem(ID_KEY); } catch(e){} },
-    checkTeacherCode: function(code){ return trim(code) === "123456"; },
     sendDanmaku: sendDanmaku,
     fetchDanmaku: fetchDanmaku,
     hideDanmaku: hideDanmaku,
