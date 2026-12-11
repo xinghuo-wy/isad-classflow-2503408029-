@@ -747,11 +747,17 @@
     return mapping;
   }
 
+  function currentImportMode(){
+    var checked = document.querySelector('input[name="cfMode"]:checked');
+    return checked ? checked.value : "replace";
+  }
+
   function refreshPreviewValidation(){
     var box = byId("cfPreview");
     if(!box || !previewCtx) return;
     var mapping = readPreviewMapping();
-    var res = validateRoster(previewCtx.parsed, mapping, hasRoster() ? state.roster.学生 : []);
+    var existing = (currentImportMode() === "append" && hasRoster()) ? state.roster.学生 : [];
+    var res = validateRoster(previewCtx.parsed, mapping, existing);
     previewCtx.mapping = mapping;
     previewCtx.result = res;
 
@@ -826,6 +832,9 @@
     Array.prototype.forEach.call(box.querySelectorAll("select[data-col]"), function(s){
       s.addEventListener("change", refreshPreviewValidation);
     });
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="cfMode"]'), function(r){
+      r.addEventListener("change", refreshPreviewValidation);
+    });
     byId("cfConfirm").addEventListener("click", function(){ confirmImport(parsed); });
     refreshPreviewValidation();
     box.scrollIntoView({behavior:"smooth", block:"nearest"});
@@ -835,9 +844,7 @@
     if(mapping.学号 === undefined && mapping.姓名 === undefined){
       toast("请至少指定“学号”或“姓名”列", "warn"); return;
     }
-    var mode = "replace";
-    var checked = document.querySelector('input[name="cfMode"]:checked');
-    if(checked) mode = checked.value;
+    var mode = currentImportMode();
     if(mode === "append" && !hasRoster()) mode = "replace";
 
     var existing = mode === "append" ? state.roster.学生.slice() : [];
