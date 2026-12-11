@@ -72,6 +72,7 @@
     xlsxPromise: null,
     githubToken: "",
     answerDir: null,
+    archiveDir: null,
     live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
       running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}}
   };
@@ -699,6 +700,7 @@
       else if(a === "archiveOpen") openArchivePanel();
       else if(a === "archiveCommit") commitArchive();
       else if(a === "archiveDir") writeArchiveToDir();
+      else if(a === "archiveRebind") pickArchiveDir();
       else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -1955,10 +1957,12 @@
       "</code>（同一节课重复归档不会重复提交）</p>" +
       '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>文件</th><th>行数</th><th>大小</th></tr></thead><tbody>' +
       rows + "</tbody></table></div>" +
-      '<p class="cf-sub">学号已打码为 <code>2503****29</code>，跨表主键使用 <code>studentKey</code>；盐值只存本机，不入仓。</p>';
+      '<p class="cf-sub">学号已打码为 <code>2503****29</code>，跨表主键使用 <code>studentKey</code>；盐值只存本机，不入仓。</p>' +
+      '<p class="cf-sub" id="cfArchiveDirState">归档目录：' + archiveDirLabel() + "</p>";
     var foot =
       '<button type="button" class="cf-btn" data-cf-modal="archiveCommit">提交到仓库</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="archiveDir">写入本地目录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="archiveRebind">更换目录</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="archiveBundle">下载归档包</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("归档课堂数据", body, foot);
@@ -2003,24 +2007,74 @@
       });
     }, Promise.resolve());
   }
+  /* 归档目录：绑定一次后固定使用，再次点击不再弹窗。
+     首次（或点「更换目录」时）由用户选择；目录句柄存 IndexedDB，刷新后仍生效。
+     建议选择仓库根目录，文件会写到 <root>/data/classroom/<日期>-<课堂号>/。 */
+  function archiveDirLabel(){
+    if(!state.archiveDir) return "未绑定（首次点击「写入本地目录」时选择，建议选仓库根目录）";
+    return esc(state.archiveDir.name || "已绑定") + " ── 文件写入 <code>data/classroom/</code>";
+  }
+  function refreshArchiveDirState(){
+    var el = byId("cfArchiveDirState");
+    if(el) el.innerHTML = "归档目录：" + archiveDirLabel();
+  }
+  function restoreArchiveDir(){
+    getSetting("archiveDir").then(function(h){ if(h) state.archiveDir = h; });
+  }
+  function pickArchiveDir(){
+    if(!window.showDirectoryPicker){ toast("当前浏览器不支持选择目录", "warn"); return; }
+    window.showDirectoryPicker({id:"isad-archive-dir", mode:"readwrite"}).then(function(picked){
+      state.archiveDir = picked;
+      return setSetting("archiveDir", picked).then(function(){ return picked; });
+    }).then(function(){
+      toast("归档目录已绑定：" + (state.archiveDir.name || "所选目录"));
+      refreshArchiveDirState();
+    }).catch(function(e){
+      if(e && e.name === "AbortError"){ toast("已取消选择", "warn"); return; }
+      toast("选择目录失败：" + (e.message || "浏览器限制"), "warn");
+    });
+  }
+  function doWriteArchive(root, a){
+    return writeFilesUnder(root, a.files).then(function(){
+      toast("已写入 " + (root.name || "所选目录") + "：" + a.dir);
+      refreshArchiveDirState();
+      updateRepoState();
+    });
+  }
   function writeArchiveToDir(){
     var a = lastArchive;
     if(!a) return;
-    if(!window.showDirectoryPicker){ downloadArchiveBundle(); toast("当前浏览器不支持直接写入目录，已改为下载归档包", "warn"); return; }
-    getRepoHandle().then(function(h){
-      if(!h) return null;
-      return canWrite(h).then(function(ok){ return ok ? h : askWrite(h).then(function(ok2){ return ok2 ? h : null; }); });
-    }).then(function(h){
-      if(h) return h;
-      return window.showDirectoryPicker({id:"isad-repo", mode:"readwrite"})
-        .then(function(picked){ return setRepoHandle(picked).then(function(){ return picked; }); });
-    }).then(function(root){
-      if(!root) return;
-      return writeFilesUnder(root, a.files).then(function(){ toast("已写入仓库目录：" + a.dir); updateRepoState(); });
-    }).catch(function(e){
-      if(e && e.name === "AbortError"){ toast("已取消写入", "warn"); return; }
+    if(!window.showDirectoryPicker){
       downloadArchiveBundle();
-      toast("写入目录失败，已改为下载归档包", "warn");
+      toast("当前浏览器不支持直接写入目录，已改为下载归档包", "warn");
+      return;
+    }
+    if(!state.archiveDir){
+      /* 首次：必须在点击同一帧内调用选择器 */
+      window.showDirectoryPicker({id:"isad-archive-dir", mode:"readwrite"}).then(function(picked){
+        state.archiveDir = picked;
+        return setSetting("archiveDir", picked).then(function(){ return doWriteArchive(picked, a); });
+      }).catch(function(e){
+        if(e && e.name === "AbortError"){ toast("已取消写入", "warn"); return; }
+        downloadArchiveBundle();
+        toast("无法写入所选目录，已改为下载归档包", "warn");
+      });
+      return;
+    }
+    /* 已绑定：直接写入；权限失效时借本次点击重新申请 */
+    var h = state.archiveDir;
+    canWrite(h).then(function(ok){
+      return ok ? true : askWrite(h);
+    }).then(function(granted){
+      if(!granted){
+        state.archiveDir = null;
+        toast("归档目录权限已失效，请点「更换目录」重新选择", "warn");
+        return;
+      }
+      return doWriteArchive(h, a);
+    }).catch(function(){
+      downloadArchiveBundle();
+      toast("写入失败，已改为下载归档包", "warn");
     });
   }
   function downloadArchiveBundle(){
@@ -2039,6 +2093,7 @@
     else loadFromRepo(true).catch(function(){});
     state.live.submitted = loadSubmitted();
     restoreAnswerDir();
+    restoreArchiveDir();
     initDock();
     if(cloud() && cloud().getIdentity()){
       cloud().ready().then(startLiveSync).catch(function(){});
