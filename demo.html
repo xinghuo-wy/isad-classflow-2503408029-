@@ -63,7 +63,7 @@
     <li><input type="checkbox" data-k="S1"><span><b>S1 导入预览</b>：名单 → 粘贴 <span class="mono">test/fixtures/roster-boundary.csv</span> → 解析，应显示「共 20 行 · 可导入 16 · 跳过 4（重复 2 / 格式 2）」</span></li>
     <li><input type="checkbox" data-k="S2"><span><b>S2 导入完成</b>：确认导入后显示「成功 16 行 / 跳过 4 行」+ 逐行原因表</span></li>
     <li><input type="checkbox" data-k="S3"><span><b>S3 答题统计</b>：mock 页 → 互动 → 答题统计，A 3 / B 2 / C 1 / D 0，正确率 50%（3/6），A 带 ✓</span></li>
-    <li><input type="checkbox" data-k="S4"><span><b>S4 CSV</b>：点「导出 CSV」，Excel 打开中文不乱码，数值与页面一致</span></li>
+    <li><input type="checkbox" data-k="S4"><span><b>S4 答题记录</b>：点「保存到「答题记录」」→ 选一个目录，应生成 <span class="mono">答题记录/ISAD/2026-12-11-Q1.csv</span> 与 <span class="mono">答题汇总.csv</span>；Excel 打开中文不乱码</span></li>
     <li><input type="checkbox" data-k="S5"><span><b>S5 归档面板</b>：教师端「结束课堂并归档」，六个文件的行数与字节数、幂等键</span></li>
     <li><input type="checkbox" data-k="S6"><span><b>S6 归档落地</b>：点「写入本地目录」选仓库根目录，终端 <span class="mono">git status</span> 出现 data/classroom/… 六个新文件</span></li>
     <li><input type="checkbox" data-k="S7"><span><b>S7 同步降级</b>：控制台 <span class="mono">CFMock.setFailRate(0.5)</span>，状态条先变红，约 10 秒后「同步已暂停 + 立即重试」</span></li>

@@ -69,6 +69,7 @@
     rosterView: {filter:"全部", keyword:""},
     xlsxPromise: null,
     githubToken: "",
+    answerDir: null,
     live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
       running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}}
   };
@@ -349,6 +350,25 @@
       req.onsuccess = function(){ resolve(req.result); };
       req.onerror = function(){ reject(req.error || new Error("数据库打开失败")); };
     });
+  }
+  function getSetting(key){
+    return openDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var req = db.transaction("settings", "readonly").objectStore("settings").get(key);
+        req.onsuccess = function(){ resolve(req.result || null); };
+        req.onerror = function(){ reject(req.error); };
+      });
+    }).catch(function(){ return null; });
+  }
+  function setSetting(key, value){
+    return openDb().then(function(db){
+      return new Promise(function(resolve, reject){
+        var tx = db.transaction("settings", "readwrite");
+        tx.objectStore("settings").put(value, key);
+        tx.oncomplete = function(){ resolve(true); };
+        tx.onerror = function(){ reject(tx.error); };
+      });
+    }).catch(function(){ return false; });
   }
   function getRepoHandle(){
     return openDb().then(function(db){
@@ -669,6 +689,7 @@
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "liveRetry"){ state.live.fails = 0; startLiveSync(); setTimeout(refreshLiveStatus, 200); }
+      else if(a === "saveStats") saveStatsToFolder();
       else if(a === "exportStats") exportStatsCsv();
       else if(a === "save") openUploadModal();
       else if(a === "archiveOpen") openArchivePanel();
@@ -1517,7 +1538,9 @@
       var s = statsOf(rows, answerIndex);
       var stem = (cached && cached.stem) || ("题目 #" + qid);
       var opts = cached ? parseOptions(cached.options) : [];
-      lastStats = {qid: qid, stem: stem, opts: opts, s: s, room: (c.getIdentity() || {}).room || ""};
+      lastStats = {qid: qid, stem: stem, opts: opts, s: s,
+        room: (c.getIdentity() || {}).room || "",
+        date: new Date().toISOString().slice(0, 10)};
 
       var body =
         '<div class="cf-stats-line"><b>#' + esc(qid) + " " + esc(stem) + "</b>" +
@@ -1545,16 +1568,99 @@
         }).join("") + "</div>";
       }
 
-      var foot = (s.total
-        ? '<button type="button" class="cf-btn" data-cf-modal="exportStats">导出 CSV</button>'
-        : '<button type="button" class="cf-btn" data-cf-modal="exportStats" disabled>导出 CSV</button>') +
+      var dis = s.total ? "" : " disabled";
+      var foot =
+        '<button type="button" class="cf-btn" data-cf-modal="saveStats"' + dis + '>保存到「答题记录」</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="exportStats"' + dis + '>下载 CSV</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
       openModal("答题统计", body, foot);
     }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
   }
+  function statsFileName(){
+    return (lastStats.date || "未定日期") + "-Q" + lastStats.qid + ".csv";
+  }
+  function writeTextUnder(root, parts, text){
+    var walk = Promise.resolve(root);
+    for(var i = 0; i < parts.length - 1; i++){
+      (function(dir){
+        walk = walk.then(function(h){ return h.getDirectoryHandle(dir, {create:true}); });
+      })(parts[i]);
+    }
+    return walk
+      .then(function(dirH){ return dirH.getFileHandle(parts[parts.length - 1], {create:true}); })
+      .then(function(fh){ return fh.createWritable(); })
+      .then(function(w){ return w.write(text).then(function(){ return w.close(); }); });
+  }
+  function readTextUnder(root, parts){
+    var walk = Promise.resolve(root);
+    for(var i = 0; i < parts.length - 1; i++){
+      (function(dir){
+        walk = walk.then(function(h){ return h.getDirectoryHandle(dir, {create:true}); });
+      })(parts[i]);
+    }
+    return walk
+      .then(function(dirH){ return dirH.getFileHandle(parts[parts.length - 1], {create:false}); })
+      .then(function(fh){ return fh.getFile(); })
+      .then(function(file){ return file.text(); })
+      .catch(function(){ return ""; });
+  }
+  /* 把一节课的答题记录写进用户选定的目录：
+     <root>/答题记录/<课堂号>/<日期>-Q<题号>.csv  （每题一份明细）
+     <root>/答题记录/<课堂号>/答题汇总.csv          （该课堂逐题追加，形成每节课总览）
+     目录句柄首次由用户选择，之后记住；权限失效时会重新请求。 */
+  function writeStatsRecords(root){
+    var room = lastStats.room || "ISAD";
+    var parts = ["答题记录", room, statsFileName()];
+    var csvText = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
+    return writeTextUnder(root, parts, csvText).then(function(){
+      var summaryParts = ["答题记录", room, "答题汇总.csv"];
+      return readTextUnder(root, summaryParts).then(function(existing){
+        var header = "日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n";
+        var row = [lastStats.date, lastStats.qid, lastStats.stem, lastStats.s.total,
+          lastStats.s.correct,
+          lastStats.s.answerIndex === null ? "不可用" : pctOf(lastStats.s.correct, lastStats.s.total),
+          new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
+        return writeTextUnder(root, summaryParts, (existing || ("\uFEFF" + header)) + row);
+      });
+    }).then(function(){
+      toast("已保存到 答题记录/" + room + "/" + statsFileName());
+    });
+  }
+  function saveStatsToFolder(){
+    if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
+    if(!window.showDirectoryPicker){
+      exportStatsCsv();
+      toast("当前浏览器不支持选择目录，已改为下载 CSV", "warn");
+      return;
+    }
+    var room = lastStats.room || "ISAD";
+    /* 已经在本次会话选过目录：直接写入，避免再次弹窗 */
+    if(state.answerDir){
+      writeStatsRecords(state.answerDir).catch(function(){
+        state.answerDir = null;
+        toast("目录权限已失效，请重新选择保存位置", "warn");
+      });
+      return;
+    }
+    /* 关键：目录选择器必须在点击的同一帧内调用，不能等 IndexedDB 回调 */
+    window.showDirectoryPicker({id:"isad-answer-dir", mode:"readwrite"}).then(function(picked){
+      state.answerDir = picked;
+      return setSetting("answerDir", picked).then(function(){ return writeStatsRecords(picked); });
+    }).catch(function(e){
+      if(e && e.name === "AbortError"){ toast("已取消保存", "warn"); return; }
+      exportStatsCsv();
+      toast("无法写入所选目录，已改为下载 CSV", "warn");
+    });
+  }
+  function restoreAnswerDir(){
+    getSetting("answerDir").then(function(h){
+      if(!h) return;
+      state.answerDir = h;
+    });
+  }
   function exportStatsCsv(){
     if(!lastStats){ toast("暂无可导出的统计", "warn"); return; }
-    var name = "答题统计-" + (lastStats.room || "room") + "-Q" + lastStats.qid + ".csv";
+    var name = "答题统计-" + (lastStats.room || "room") + "-" + (lastStats.date || "未定日期") + "-Q" + lastStats.qid + ".csv";
     var text = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
     if(downloadTextFile(name, text, "text/csv;charset=utf-8")){ toast("已导出 " + name); return; }
     /* 下载被拦截时退化为可复制的文本框，避免「点了没反应」 */
@@ -1879,6 +1985,7 @@
     if(local) state.roster = local;
     else loadFromRepo(true).catch(function(){});
     state.live.submitted = loadSubmitted();
+    restoreAnswerDir();
     initDock();
     if(cloud() && cloud().getIdentity()){
       cloud().ready().then(startLiveSync).catch(function(){});
