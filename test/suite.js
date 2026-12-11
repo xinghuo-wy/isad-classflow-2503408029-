@@ -1,9 +1,13 @@
 /* ===========================================================
-   ClassFlow 浏览器自测套件（无需 Node）
-   覆盖四个模块的核心断言：名单校验 / 答题统计 / 数据仓归档 / 消息去重
-   用法：打开 test/browser-suite.html，点「运行自测」
-   说明：完整的 101 项断言仍由 test/*.test.js 在 Node 下执行；
-         本套件是「人人可跑」的抽检版本，用于现场演示与截图留证。
+   ClassFlow 自测套件（唯一断言源）
+
+   覆盖五个模块：哈希脱敏 / 教师口令 / 名单校验 / 答题统计 / 数据仓归档 / 消息去重
+   两个执行通道共用本文件，断言不复制：
+     ① 浏览器：打开 demo.html → 点「运行自测」（无需 Node）
+     ② 命令行：node tools/run-tests.js（生成 05-实施成果/自测结果.md）
+
+   说明：断言只调用 window.ClassFlow 暴露的纯函数，不复制业务逻辑，
+        因此「被测的代码就是发布的代码」。
    =========================================================== */
 (function(){
   "use strict";
@@ -22,7 +26,10 @@
     good ? pass++ : fail++;
   }
 
-  /* 20 行边界样本：2 个重复学号、2 个非法学号（含字母 / 7 位）、2 个缺专业 */
+  /* 20 行边界样本：2 个重复学号（第 3/16 行同号，第 2/7 行同号）、
+     2 个非法学号（第 9 行含字母、第 17 行 7 位）、2 个缺专业（第 4/10 行）。
+     与 test/fixtures/roster-boundary.csv 内容一致：后者供人工粘贴演示，
+     此处内联供自动断言（浏览器读不了本地文件）。 */
   var SAMPLE = [
     "序号,学号,姓名,专业",
     "1,2503408001,张三,信息资源管理",
@@ -47,10 +54,12 @@
     "20,2503408016,朱二一,图书馆学"
   ].join("\n");
 
+  var SALT = "suite-salt-001";
+
   function archiveCtx(){
     return {
       room: "ISAD", date: "2026-12-11", teacher: "丁老师（演示）",
-      salt: "browser-suite-salt", archivedAt: "2026-12-11T12:00:00.000Z",
+      salt: SALT, archivedAt: "2026-12-11T12:00:00.000Z",
       roster: {
         course: "信息系统分析与设计", updatedAt: "2026/12/11 22:00:00",
         students: [
@@ -75,107 +84,255 @@
     };
   }
 
-  function run(){
-    rows = []; pass = 0; fail = 0;
-    var CF = window.ClassFlow;
-    if(!CF){ return {error: "classflow.js 未加载：请确认本页与 classflow.js 的相对路径正确"}; }
-
-    /* ---- 哈希与脱敏 ---- */
+  /* ---------------- 哈希与脱敏 ---------------- */
+  function testHash(CF){
     eq("哈希", "空串的 SHA-256", CF.sha256Hex(""),
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     eq("哈希", "abc 的 SHA-256", CF.sha256Hex("abc"),
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     eq("脱敏", "10 位学号打码", CF.maskStudentId("2503408029"), "2503****29");
     eq("脱敏", "短学号全遮蔽", CF.maskStudentId("12345"), "*****");
-    eq("脱敏", "studentKey 长度", CF.studentKeyOf("2503408029", "s").length, 16);
-    ok("脱敏", "同号同盐结果一致", CF.studentKeyOf("2503408029", "s") === CF.studentKeyOf("2503408029", "s"));
-    ok("脱敏", "换盐后结果不同", CF.studentKeyOf("2503408029", "s") !== CF.studentKeyOf("2503408029", "s2"));
+    eq("脱敏", "studentKey 长度 16", CF.studentKeyOf("2503408029", "s").length, 16);
+    ok("脱敏", "同号同盐结果一致",
+      CF.studentKeyOf("2503408029", "s") === CF.studentKeyOf("2503408029", "s"));
+    ok("脱敏", "换盐后结果不同",
+      CF.studentKeyOf("2503408029", "s") !== CF.studentKeyOf("2503408029", "s2"));
+  }
 
-    /* ---- 教师口令 ---- */
+  /* ---------------- 教师口令 ---------------- */
+  function testCode(CF){
     eq("口令", "默认口令为 123456", CF.defaultTeacherCode(), "123456");
     ok("口令", "错误口令被拒绝", CF.verifyTeacherCode("definitely-wrong") === false);
     ok("口令", "空口令被拒绝", CF.verifyTeacherCode("") === false);
+  }
 
-    /* ---- 名单校验 ---- */
+  /* ---------------- 名单校验 ---------------- */
+  function testRoster(CF){
+    /* 学号格式判定 */
+    eq("名单", "10 位数字合法", CF.validateStudentId("2503408029"), true);
+    eq("名单", "8 位数字合法", CF.validateStudentId("25034080"), true);
+    eq("名单", "12 位数字合法", CF.validateStudentId("250340802900"), true);
+    eq("名单", "7 位数字非法", CF.validateStudentId("2503408"), false);
+    eq("名单", "13 位数字非法", CF.validateStudentId("2503408029001"), false);
+    eq("名单", "含字母非法", CF.validateStudentId("25034080A1"), false);
+    eq("名单", "含空格非法", CF.validateStudentId("25034080 29"), false);
+    eq("名单", "空值非法", CF.validateStudentId(""), false);
+
+    /* 20 行边界样本的整体口径 */
     var parsed = CF.parseText(SAMPLE);
     var mapping = CF.guessMapping(parsed);
     var res = CF.validateRoster(parsed, mapping, []);
     eq("名单", "解析行数（不含表头）", parsed.rows.length, 20);
-    eq("名单", "学号列映射索引", mapping.学号, 1);
+    eq("名单", "识别到表头", parsed.hasHeader, true);
+    eq("名单", "学号列映射到索引 1", mapping.学号, 1);
+    eq("名单", "专业列映射到索引 3", mapping.专业, 3);
     eq("名单", "可导入行数", res.counts.ok, 16);
     eq("名单", "跳过行数", res.counts.skipped, 4);
     eq("名单", "其中重复", res.counts.dup, 2);
     eq("名单", "其中格式非法", res.counts.format, 2);
     eq("名单", "专业缺失行数", res.majorMissing, 2);
-    eq("名单", "首行重复提示行号", res.skipped[0].line, 8);
-    ok("名单", "重复原因含「与第 3 行相同」", res.skipped[0].reason.indexOf("第 3 行") > -1, res.skipped[0].reason);
-    eq("名单", "首次出现行被标记 dup-first", res.marks[3].type, "dup-first");
-    eq("名单", "专业缺省填「未填写」", res.ok.filter(function(r){ return r.major === "未填写"; }).length, 2);
 
-    var noSid = CF.validateRoster(parsed, {姓名: 2}, []);
-    eq("名单", "未映射学号列时不误判", noSid.counts.ok, 20);
+    /* 行号与原因可追溯 */
+    var dup = res.skipped.filter(function(s){ return s.reason.indexOf("重复") > -1; });
+    eq("名单", "重复行数", dup.length, 2);
+    ok("名单", "第 8 行报「与第 3 行相同」",
+      dup[0].line === 8 && dup[0].reason.indexOf("第 3 行") > -1, dup[0].reason);
+    ok("名单", "第 17 行报「与第 2 行相同」",
+      dup[1].line === 17 && dup[1].reason.indexOf("第 2 行") > -1, dup[1].reason);
+    eq("名单", "首次出现的第 3 行标记 dup-first", res.marks[3].type, "dup-first");
+    eq("名单", "首次出现的第 2 行标记 dup-first", res.marks[2].type, "dup-first");
+    var bad = res.skipped.filter(function(s){ return s.reason.indexOf("格式非法") > -1; });
+    ok("名单", "格式非法行号为 10 与 18",
+      bad[0].line === 10 && bad[1].line === 18,
+      JSON.stringify(bad.map(function(b){ return b.line; })));
+
+    /* 缺省值规范化 */
+    eq("名单", "专业为空填「未填写」的行数",
+      res.ok.filter(function(r){ return r.major === "未填写"; }).length, 2);
+    eq("名单", "首行姓名保留", res.ok[0].name, "张三");
+    eq("名单", "序号从 1 连续编号", res.ok[0].seq, 1);
+
+    /* 追加模式：与现有名单去重 */
+    var res2 = CF.validateRoster(parsed, mapping, [{学号: "2503408003"}]);
+    ok("名单", "追加模式识别「已存在于现有名单」",
+      res2.skipped.some(function(s){ return s.reason.indexOf("已存在于现有名单") > -1; }));
+    eq("名单", "追加模式下可导入行数", res2.counts.ok, 15);
+
+    /* 未映射学号列：不误判 */
+    var res3 = CF.validateRoster(parsed, {姓名: 2}, []);
+    eq("名单", "未映射学号列时全部行可导入", res3.counts.ok, 20);
+    eq("名单", "未映射学号列时跳过 0 行", res3.counts.skipped, 0);
+    ok("名单", "占位学号形如「—1」", res3.ok[0].sid === "—1", res3.ok[0].sid);
+
+    /* 空行单独计数 */
     var withEmpty = CF.parseText("序号,学号,姓名\n1,2503408001,张三\n2,,,\n");
-    eq("名单", "空行单独计数", CF.validateRoster(withEmpty, CF.guessMapping(withEmpty), []).counts.empty, 1);
-    var append = CF.validateRoster(parsed, mapping, [{学号: "2503408003"}]);
-    ok("名单", "追加模式识别与现有名单重复",
-      append.skipped.some(function(s){ return s.reason.indexOf("已存在于现有名单") > -1; }));
+    var res4 = CF.validateRoster(withEmpty, CF.guessMapping(withEmpty), []);
+    eq("名单", "空行单独计数", res4.counts.empty, 1);
+    eq("名单", "空行不计入有效行", res4.counts.ok, 1);
+  }
 
-    /* ---- 答题统计 ---- */
-    var s = CF.statsOf([
+  /* ---------------- 答题统计 ---------------- */
+  function testStats(CF){
+    var base = [
       {id: 1, display_name: "张三", choice: 0},
       {id: 2, display_name: "李四", choice: 1},
       {id: 3, display_name: "张三", choice: 1},
       {id: 4, display_name: "王五", choice: 0}
-    ], 0);
-    eq("统计", "有效作答（去重后）", s.total, 3);
+    ];
+    var s = CF.statsOf(base, 0);
+    eq("统计", "有效作答（按昵称去重）", s.total, 3);
     eq("统计", "重复提交人次", s.dup, 1);
+    eq("统计", "A 选项人数", s.counts[0], 1);
     eq("统计", "B 选项人数", s.counts[1], 2);
-    eq("统计", "答对人数", s.correct, 1);
-    eq("统计", "答案不可用时置空", CF.statsOf([{id: 1, display_name: "甲", choice: 0}], null).answerIndex, null);
-    eq("统计", "空作答不报错", CF.statsOf([], 0).total, 0);
-    eq("统计", "非法选项单独计数", CF.statsOf([{id: 1, display_name: "甲", choice: 9}], 0).invalid, 1);
+    eq("统计", "正确答案为 A 时答对人数", s.correct, 1);
+    ok("统计", "张三按末次（B）计票",
+      s.details.filter(function(d){ return d.name === "张三"; })[0].choice === 1);
+    ok("统计", "张三提交次数记为 2",
+      s.details.filter(function(d){ return d.name === "张三"; })[0].attempts === 2);
 
+    /* 答案不可用：不虚构正确率 */
+    var s2 = CF.statsOf(base, null);
+    eq("统计", "answerIndex 置空", s2.answerIndex, null);
+    eq("统计", "答案不可用时不计算答对人数", s2.correct, 0);
+    eq("统计", "答案不可用时人数统计不受影响", s2.counts[1], 2);
+
+    /* 空作答 */
+    var s3 = CF.statsOf([], 2);
+    eq("统计", "空作答有效数为 0", s3.total, 0);
+    eq("统计", "空作答四选项全 0", s3.counts.join(","), "0,0,0,0");
+    eq("统计", "空作答明细为空", s3.details.length, 0);
+
+    /* 非法选项 */
+    var s4 = CF.statsOf([
+      {id: 1, display_name: "甲", choice: 0},
+      {id: 2, display_name: "乙", choice: 9},
+      {id: 3, display_name: "丙", choice: -1}
+    ], 0);
+    eq("统计", "非法选项不计入有效作答", s4.total, 1);
+    eq("统计", "无效选项单独计数", s4.invalid, 2);
+
+    /* CSV 内容可复核 */
     var csv = CF.statsCsv(7, "需求分析, 的核心产出？", ["需求规格说明书", "项目计划", "", ""], s);
-    eq("统计", "CSV 行数", csv.split("\r\n").length, 9);
-    ok("统计", "含逗号的题干被引号包裹", csv.indexOf('"需求分析, 的核心产出？"') > -1);
-    ok("统计", "含正确率汇总行", csv.indexOf("正确率") > -1 && csv.indexOf("1/3 = 33.3%") > -1);
+    var lines = csv.split("\r\n");
+    eq("统计", "CSV 行数（表头+4 选项+4 汇总）", lines.length, 9);
+    ok("统计", "含逗号的题干被引号包裹",
+      lines[1].indexOf('"需求分析, 的核心产出？"') > -1, lines[1]);
+    ok("统计", "A 行人数与占比正确", lines[1].indexOf(",A,需求规格说明书,1,") > -1, lines[1]);
+    ok("统计", "正确选项标「是」", lines[1].split(",").slice(-1)[0] === "是", lines[1]);
+    ok("统计", "含正确率汇总行",
+      csv.indexOf("正确率") > -1 && csv.indexOf("1/3 = 33.3%") > -1);
+    ok("统计", "含重复提交汇总行", csv.indexOf("重复提交人次") > -1);
 
-    /* ---- 数据仓归档 ---- */
+    /* 答案不可用时 CSV 如实写「不可用」 */
+    var csv2 = CF.statsCsv(7, "题干", ["A", "B", "", ""], s2);
+    ok("统计", "答案不可用时正确率写「不可用」", csv2.indexOf("正确率,不可用") > -1);
+    ok("统计", "答案不可用时正确答案写「不可用」", csv2.indexOf("正确答案,不可用") > -1);
+  }
+
+  /* ---------------- 数据仓归档 ---------------- */
+  function testArchive(CF){
     var a = CF.buildArchiveFiles(archiveCtx());
     var files = a.files;
-    var all = Object.keys(files).map(function(k){ return files[k]; }).join("\n");
-    eq("归档", "目录命名", a.dir, "data/classroom/2026-12-11-ISAD");
+
+    eq("归档", "目录按「日期-课堂号」命名", a.dir, "data/classroom/2026-12-11-ISAD");
     eq("归档", "文件个数", Object.keys(files).length, 6);
-    eq("归档", "原始学号出现次数", all.indexOf("2503408029") > -1 ? 1 : 0, 0);
-    ok("归档", "出现打码学号 2503****29", all.indexOf("2503****29") > -1);
+    ["meta.json", "roster.snapshot.json", "danmaku.jsonl", "questions.jsonl",
+     "answers.jsonl", "summary.json"].forEach(function(n){
+      ok("归档", "包含 " + n, typeof files[a.dir + "/" + n] === "string");
+    });
+
+    /* 隐私：原始学号不得出现 */
+    var all = Object.keys(files).map(function(k){ return files[k]; }).join("\n");
+    ok("归档", "不含完整学号 2503408029", all.indexOf("2503408029") === -1);
+    ok("归档", "不含完整学号 2503408001", all.indexOf("2503408001") === -1);
+    ok("归档", "含打码学号 2503****29", all.indexOf("2503****29") > -1);
     eq("归档", "meta 声明盐值不入仓", a.meta.privacy.saltStored, false);
+
+    /* 跨表主键一致且随盐变化 */
     var snap = JSON.parse(files[a.dir + "/roster.snapshot.json"]);
     eq("归档", "名单快照人数", snap.count, 4);
-    ok("归档", "快照主键与函数计算一致",
-      snap.students[3].studentKey === CF.studentKeyOf("2503408029", "browser-suite-salt"));
-    var ansLines = files[a.dir + "/answers.jsonl"].trim().split("\n").map(function(l){ return JSON.parse(l); });
+    ok("归档", "快照 studentKey 与函数计算一致",
+      snap.students[3].studentKey === CF.studentKeyOf("2503408029", SALT));
+    ok("归档", "不同学号得到不同 key",
+      CF.studentKeyOf("2503408001", SALT) !== CF.studentKeyOf("2503408002", SALT));
+    ok("归档", "换盐后 key 变化",
+      CF.studentKeyOf("2503408029", SALT) !== CF.studentKeyOf("2503408029", "another-salt"));
+    eq("归档", "studentKey 长度 16", CF.studentKeyOf("2503408029", SALT).length, 16);
+
+    /* JSONL 追加格式与 attemptNo */
+    var dmLines = files[a.dir + "/danmaku.jsonl"].trim().split("\n");
+    eq("归档", "弹幕行数", dmLines.length, 2);
+    var dm0 = JSON.parse(dmLines[0]);
+    ok("归档", "弹幕字段含 id/nickname/content/visible/createdAt",
+      dm0.id === 1 && dm0.nickname === "李四" && dm0.visible === true && !!dm0.createdAt);
+    var ansLines = files[a.dir + "/answers.jsonl"].trim().split("\n");
     eq("归档", "答卷保留全部提交", ansLines.length, 3);
-    eq("归档", "第二次提交 attemptNo", ansLines[2].attemptNo, 2);
+    var ans = ansLines.map(function(l){ return JSON.parse(l); });
+    var zhang = ans.filter(function(x){ return x.displayName === "张三"; });
+    eq("归档", "张三第 1 次提交 attemptNo", zhang[0].attemptNo, 1);
+    eq("归档", "张三第 2 次提交 attemptNo", zhang[1].attemptNo, 2);
+
+    /* 统计摘要口径 */
     var sum = JSON.parse(files[a.dir + "/summary.json"]);
-    eq("归档", "出勤率", sum.attendance.出勤率, "50%");
-    eq("归档", "正确率（张三末次改 B）", sum.questions.perQuestion["7"].correctRate, "0%");
+    eq("归档", "出勤率（正常+迟到）/总数", sum.attendance.出勤率, "50%");
+    eq("归档", "缺勤人数", sum.attendance.缺勤, 1);
+    eq("归档", "弹幕总数", sum.danmaku.total, 2);
+    eq("归档", "可见弹幕数", sum.danmaku.visible, 1);
+    eq("归档", "有效作答（去重后）", sum.questions.perQuestion["7"].total, 2);
+    /* 张三末次改选 B，李四也选 B → 无人选 A，正确答案 A 时答对 0 人 */
+    eq("归档", "答对人数（张三末次为 B）", sum.questions.perQuestion["7"].correct, 0);
+    eq("归档", "正确率（张三末次为 B）", sum.questions.perQuestion["7"].correctRate, "0%");
+    eq("归档", "B 选项人数", sum.questions.perQuestion["7"].counts[1], 2);
+
+    /* 幂等键 */
     var a2 = CF.buildArchiveFiles(archiveCtx());
-    eq("归档", "同数据幂等键稳定", a2.idempotencyKey, a.idempotencyKey);
+    eq("归档", "同数据两次生成幂等键相同", a2.idempotencyKey, a.idempotencyKey);
+    eq("归档", "幂等键长度 16", a.idempotencyKey.length, 16);
     var ctx3 = archiveCtx();
     ctx3.danmaku.push({id: 3, nickname: "赵六", content: "新弹幕", visible: true, created_at: "2026-12-11T01:06:00Z"});
-    ok("归档", "数据变化后幂等键改变", CF.buildArchiveFiles(ctx3).idempotencyKey !== a.idempotencyKey);
+    ok("归档", "数据变化后幂等键改变",
+      CF.buildArchiveFiles(ctx3).idempotencyKey !== a.idempotencyKey);
+
+    /* 空课堂不报错 */
     var empty = CF.buildArchiveFiles({room: "T1", date: "2026-12-12", roster: {students: []}, danmaku: [], questions: [], answers: {}});
     eq("归档", "空课堂仍生成 6 个文件", Object.keys(empty.files).length, 6);
     eq("归档", "空课堂出勤率", empty.summary.attendance.出勤率, "0%");
+    eq("归档", "空课堂弹幕行内容为空串", empty.files[empty.dir + "/danmaku.jsonl"], "");
+  }
 
-    /* ---- 消息去重 ---- */
+  /* ---------------- 消息去重 ---------------- */
+  function testDedup(CF){
     var seen = {};
-    eq("去重", "首批去重后条数", CF.takeFresh([{id: 1}, {id: 2}, {id: 1}], seen).length, 2);
-    eq("去重", "重叠窗口只取新增", CF.takeFresh([{id: 1}, {id: 2}, {id: 3}], seen).length, 1);
-    eq("去重", "同一 id 再次为空", CF.takeFresh([{id: 3}, {id: 2}], seen).length, 0);
+    eq("去重", "同一批次内重复 id 只取一次",
+      CF.takeFresh([{id: 1}, {id: 2}, {id: 1}], seen).length, 2);
+    eq("去重", "保留原始顺序",
+      CF.takeFresh([{id: 1}, {id: 2}], {}).map(function(x){ return x.id; }).join(","), "1,2");
+    eq("去重", "补拉重叠窗口只取新增", CF.takeFresh([{id: 1}, {id: 2}, {id: 3}], seen).length, 1);
+    eq("去重", "同一 id 再次出现视为已见", CF.takeFresh([{id: 3}, {id: 2}], seen).length, 0);
+    eq("去重", "空数组不抛错", CF.takeFresh([], {}).length, 0);
     eq("去重", "null 入参不抛错", CF.takeFresh(null, {}).length, 0);
-    eq("去重", "缺 id 行被忽略", CF.takeFresh([{content: "x"}, {id: 9}], {}).length, 1);
+    eq("去重", "缺 id 的行被忽略", CF.takeFresh([{content: "x"}, {id: 9}], {}).length, 1);
 
+    /* 弹幕与题目两套去重集合互不影响 */
+    var dmSeen = {}, qSeen = {};
+    CF.takeFresh([{id: 1}], dmSeen);
+    eq("去重", "两套去重集合互不影响", CF.takeFresh([{id: 1}], qSeen).length, 1);
+  }
+
+  function run(){
+    rows = []; pass = 0; fail = 0;
+    var CF = window.ClassFlow;
+    if(!CF){ return {error: "classflow.js 未加载：请确认本页与 classflow.js 的相对路径正确"}; }
+    try {
+      testHash(CF);
+      testCode(CF);
+      testRoster(CF);
+      testStats(CF);
+      testArchive(CF);
+      testDedup(CF);
+    } catch(e){
+      ok("套件", "执行期间未抛异常", false, e && e.message);
+    }
     return {total: rows.length, passed: pass, failed: fail, rows: rows, at: new Date().toISOString()};
   }
 

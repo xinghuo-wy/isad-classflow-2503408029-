@@ -3,71 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClassFlow 演示台 · 2503408029 王宇</title>
+<title>ClassFlow 演示与自测 · 2503408029 王宇</title>
 <link rel="stylesheet" href="style.css">
 <style>
   body{margin:0;background:#f6f8f9}
-  .wrap{max-width:980px;margin:0 auto;padding:30px 20px 80px}
+  .wrap{max-width:980px;margin:0 auto;padding:28px 20px 180px}
   h1{font-size:22px;margin:0 0 4px}
-  .lead{color:#5b6b73;font-size:13.5px;line-height:1.8;margin:0 0 18px}
-  .cards{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:18px 0 22px}
-  .card{display:block;background:#fff;border:1px solid #dde5e8;border-radius:12px;padding:16px 18px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
-  .card:hover{border-color:#3FA796;box-shadow:0 2px 10px rgba(31,107,92,.08)}
-  .card b{display:block;font-size:15px;color:#12586b;margin-bottom:6px}
-  .card span{font-size:12.5px;color:#5b6b73;line-height:1.7}
-  .card em{font-style:normal;font-size:11.5px;color:#8a5a1f;background:#fdf6ea;border-radius:4px;padding:1px 6px;margin-left:6px}
+  .lead{color:#5b6b73;font-size:13.5px;line-height:1.8;margin:0 0 16px}
+  h2{font-size:15px;margin:28px 0 10px;padding-top:8px;border-top:1px solid #e3eaed}
   .env{background:#fff;border:1px solid #dde5e8;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.9;color:#4a5a62}
   .env b{color:#1F6B5C}
-  h2{font-size:15px;margin:26px 0 10px}
+  .env .bad{color:#c0392b;font-weight:600}
+  .card{display:block;background:#fff;border:1px solid #dde5e8;border-radius:12px;padding:14px 18px;text-decoration:none;color:inherit;margin:10px 0;transition:border-color .15s,box-shadow .15s}
+  .card:hover{border-color:#3FA796;box-shadow:0 2px 10px rgba(31,107,92,.08)}
+  .card b{display:block;font-size:15px;color:#12586b;margin-bottom:5px}
+  .card span{font-size:12.5px;color:#5b6b73;line-height:1.7}
+  .hint{font-size:12.5px;color:#4a5a62;line-height:1.85;background:#eef6f8;border-left:4px solid #3FA796;border-radius:8px;padding:10px 14px;margin:10px 0}
+  .hint code,.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#e4eef1;color:#0b5a72;padding:1px 5px;border-radius:4px}
+  .diag{background:#fff;border:1px solid #dde5e8;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.9;color:#4a5a62;font-family:ui-monospace,Consolas,monospace}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+  .sum{font-size:13px;font-weight:600}
+  .sum.is-ok{color:#1F6B5C}
+  .sum.is-bad{color:#c0392b}
+  table.res{width:100%;border-collapse:collapse;background:#fff;font-size:12.5px}
+  table.res th,table.res td{padding:7px 10px;border-bottom:1px solid #eef2f4;text-align:left;vertical-align:top}
+  table.res th{background:#f0f5f6;color:#12586b;font-weight:600;font-size:12px;position:sticky;top:0}
+  table.res tr:last-child td{border-bottom:0}
+  table.res td.no{color:#c0392b}
+  table.res td.yes{color:#1F6B5C}
+  .fold{max-height:420px;overflow:auto;border:1px solid #dde5e8;border-radius:10px}
+  .fold table.res{border:0}
   ol.check{list-style:none;padding:0;margin:0;background:#fff;border:1px solid #dde5e8;border-radius:12px}
   ol.check li{display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid #eef2f4;font-size:13px;line-height:1.6}
   ol.check li:last-child{border-bottom:0}
   ol.check input{margin-top:3px}
   ol.check b{color:#12586b}
-  .bar{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
-  .tip{font-size:12.5px;color:#8a3b31;background:#fdecec;border-left:4px solid #c0392b;border-radius:8px;padding:10px 14px;margin:18px 0}
-  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
-  @media (max-width:720px){.cards{grid-template-columns:1fr}}
+  .tip{font-size:12.5px;color:#8a3b31;background:#fdecec;border-left:4px solid #c0392b;border-radius:8px;padding:10px 14px;margin:16px 0}
 </style>
 </head>
 <body>
 <main class="wrap">
-  <h1>ClassFlow 演示台</h1>
+  <h1>ClassFlow 演示与自测</h1>
   <p class="lead">《信息系统分析与设计》期末上机 · 2503408029 王宇<br>
-  本页是演示与验证的唯一入口：不需要安装 Node、Python 或任何服务，双击 <span class="mono">demo.html</span> 即可。四项改动、自测套件、截图清单都在下面。</p>
+  本页是<b>唯一入口</b>：功能验证、110 项自测、演示清单都在这一个页面里。不需要安装 Node、Python 或数据库，双击即可打开；
+  需要「写入固定文件夹」时再由 <span class="mono">启动演示.cmd</span> / <span class="mono">sh 启动演示.sh</span> 起本地服务。</p>
 
   <div class="env" id="env">正在检测运行环境…</div>
 
-  <div class="cards">
-    <a class="card" href="html教材/index.html">
-      <b>① 教材首页（基线站点）</b>
-      <span>右下角悬浮条含「名单 / 互动 / 弹幕 / 练习 / 上传」五类功能。名单导入在这里演示。</span>
-    </a>
-    <a class="card" href="mock/lab.html">
-      <b>② 课堂互动验证（本地 mock）</b>
-      <span>不连云端生产库，身份预置为教师。演示答题统计、CSV 导出、一键归档、同步降级。</span>
-    </a>
-    <a class="card" href="test/browser-suite.html">
-      <b>③ 浏览器自测 <em>无需 Node</em></b>
-      <span>点一下跑 54 项断言，覆盖名单校验、统计口径、归档组装、消息去重，结果可导出 Markdown。</span>
-    </a>
-    <a class="card" href="data/README.md">
-      <b>④ 课堂数据仓规范</b>
-      <span>入仓目录、字段口径、提交频率与隐私边界；样例见 data/classroom/2026-12-11-ISAD/。</span>
-    </a>
-  </div>
+  <h2>一、功能验证</h2>
+  <p class="hint">本页已加载<b>本地 mock 数据层</b>（不连云端生产库）：身份预置为教师、课堂号 <span class="mono">ISAD</span>，
+  预置 1 道题（正确答案 A）、7 条作答 / 6 个昵称（张三提交两次，末次选 B）、3 条弹幕。
+  点右下角悬浮条「<b>互动</b>」即可验证答题统计、CSV 导出、一键归档、同步降级。</p>
 
-  <h2>演示前检查清单（勾选会保存在本机）</h2>
+  <a class="card" href="html教材/index.html">
+    <b>教材首页（基线站点）</b>
+    <span>教师给的原始站点，五类功能（名单 / 考勤 / 上传 / 弹幕 / 练习）都在这里。名单导入演示请从本页进入。</span>
+  </a>
+
+  <div class="diag" id="diag">运行自检加载中…</div>
+
+  <h2>二、自测（110 项断言）</h2>
+  <p class="hint">断言源只有一份 <span class="mono">test/suite.js</span>，本页在浏览器里直接运行；
+  命令行 <span class="mono">node tools/run-tests.js</span> 跑的是同一个文件，结果必然一致。</p>
+  <div class="bar">
+    <button type="button" class="cf-btn" id="run">运行自测</button>
+    <button type="button" class="cf-btn ghost" id="export">导出结果（Markdown）</button>
+    <span class="sum" id="sum"></span>
+  </div>
+  <div class="fold"><table class="res" id="res"><thead><tr><th>模块</th><th>断言</th><th>结果</th><th>期望 / 实际</th></tr></thead><tbody></tbody></table></div>
+
+  <h2>三、演示检查清单</h2>
   <ol class="check" id="checklist">
-    <li><input type="checkbox" data-k="S0"><span><b>S0 环境</b>：本页能打开、四个入口都能点进去、悬浮条出现在右下角</span></li>
-    <li><input type="checkbox" data-k="S1"><span><b>S1 导入预览</b>：名单 → 粘贴 <span class="mono">test/fixtures/roster-boundary.csv</span> → 解析，应显示「共 20 行 · 可导入 16 · 跳过 4（重复 2 / 格式 2）」</span></li>
+    <li><input type="checkbox" data-k="S0"><span><b>S0 环境</b>：本页能打开，悬浮条出现在右下角，上方自检显示「轮询：运行中」</span></li>
+    <li><input type="checkbox" data-k="S1"><span><b>S1 导入预览</b>：教材首页 → 名单 → 粘贴 <span class="mono">test/fixtures/roster-boundary.csv</span> → 解析，应显示「共 20 行 · 可导入 16 · 跳过 4（重复 2 / 格式 2）」</span></li>
     <li><input type="checkbox" data-k="S2"><span><b>S2 导入完成</b>：确认导入后显示「成功 16 行 / 跳过 4 行」+ 逐行原因表；<b>不弹下载</b>，名单已存本机</span></li>
-    <li><input type="checkbox" data-k="S3"><span><b>S3 答题统计</b>：mock 页 → 互动 → 答题统计，A 3 / B 2 / C 1 / D 0，正确率 50%（3/6），A 带 ✓</span></li>
-    <li><input type="checkbox" data-k="S4"><span><b>S4 答题记录</b>：点「保存到「答题记录」」→ 选一个目录，应生成 <span class="mono">答题记录/ISAD/2026-12-11-Q1.csv</span> 与 <span class="mono">答题汇总.csv</span>；Excel 打开中文不乱码</span></li>
-    <li><input type="checkbox" data-k="S5"><span><b>S5 归档面板</b>：教师端「结束课堂并归档」，六个文件的行数与字节数、幂等键</span></li>
-    <li><input type="checkbox" data-k="S6"><span><b>S6 归档落地</b>：用「启动演示.cmd」打开本页后点「写入本地目录」，<b>不弹任何窗口</b>，直接生成 <span class="mono">课堂记录/2026-12-11-ISAD/</span> 六个文件；（未起服务时才要求选目录）</span></li>
-    <li><input type="checkbox" data-k="S7"><span><b>S7 同步降级</b>：控制台 <span class="mono">CFMock.setFailRate(0.5)</span>，状态条先变红，约 10 秒后「同步已暂停 + 立即重试」</span></li>
-    <li><input type="checkbox" data-k="S8"><span><b>S8 浏览器自测</b>：自测页点「运行自测」，失败 0 项，导出 Markdown 留档</span></li>
+    <li><input type="checkbox" data-k="S3"><span><b>S3 答题统计</b>：本页 → 互动 → 已发布题目 → 答题统计，A 3 / B 2 / C 1 / D 0，有效 6 份，正确率 50%（3/6），A 带 ✓</span></li>
+    <li><input type="checkbox" data-k="S4"><span><b>S4 答题记录</b>：点「保存到答题记录」→ 生成 <span class="mono">答题记录/ISAD/2026-12-11-Q1.csv</span> 与 <span class="mono">答题汇总.csv</span>，Excel 打开中文不乱码</span></li>
+    <li><input type="checkbox" data-k="S5"><span><b>S5 归档面板</b>：教师端「结束课堂并归档」，核对六个文件与幂等键</span></li>
+    <li><input type="checkbox" data-k="S6"><span><b>S6 归档落地</b>：点「写入本地目录」，<b>不弹任何窗口</b>，直接生成 <span class="mono">课堂记录/2026-12-11-ISAD/</span> 六个文件</span></li>
+    <li><input type="checkbox" data-k="S7"><span><b>S7 同步降级</b>：控制台 <span class="mono">CFMock.setFailRate(1)</span>，状态条 2 秒内变红，约 8 秒后「同步已暂停 + 立即重试」</span></li>
+    <li><input type="checkbox" data-k="S8"><span><b>S8 自测</b>：本页点「运行自测」，110 项失败 0，导出 Markdown 留档</span></li>
   </ol>
 
   <div class="bar">
@@ -75,57 +90,132 @@
     <button type="button" class="cf-btn ghost" id="resetList">清空勾选</button>
   </div>
 
-  <div class="tip">演示时<b>不要填写 GitHub 令牌</b>：归档请用「写入本地目录」或「下载归档包」，避免投屏泄露凭据。需要展示线上提交时，直接打开仓库网页看 commit。</div>
+  <div class="tip">演示时<b>不要填写 GitHub 令牌</b>：归档用「写入本地目录」，避免投屏泄露凭据。需要展示线上提交时，直接打开仓库网页看 commit 记录。</div>
+  <p class="lead" style="margin-top:14px;font-size:12.5px">数据仓规范与样例：<a href="data/README.md">data/README.md</a> · <span class="mono">data/classroom/2026-12-11-ISAD/</span></p>
 </main>
 
+<!-- 本地 mock 数据层必须先于 classflow.js 加载 -->
+<script src="mock/cloud-mock.js"></script>
+<script src="classflow.js"></script>
+<script src="test/suite.js"></script>
 <script>
 (function(){
   "use strict";
-  var KEY = "isad_demo_checklist_v1";
-  var proto = location.protocol === "file:" ? "file://（直接双击打开，不依赖本地服务）" : location.protocol.replace(":", "") + "//" + location.host;
-  var storageOk = (function(){ try { localStorage.setItem("__t","1"); localStorage.removeItem("__t"); return true; } catch(e){ return false; } })();
-  var fsOk = !!window.showDirectoryPicker;
-  var xlsxOk = (function(){
-    var s = document.createElement("script");
-    return true;
-  })();
-  document.getElementById("env").innerHTML =
-    "运行环境：<b>" + proto + "</b> · 本机存储" + (storageOk ? "可用" : "不可用（勾选不会保存）") +
-    " · 目录写入" + (fsOk ? "支持，可一键写入仓库" : "不支持，归档请用「下载归档包」") +
-    "<br>浏览器：" + navigator.userAgent.replace(/\s+/g, " ");
+  var CF = window.ClassFlow;
 
-  var boxes = [].slice.call(document.querySelectorAll("#checklist input[type=checkbox]"));
-  var saved = {};
-  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch(e){ saved = {}; }
-  boxes.forEach(function(b){
-    b.checked = !!saved[b.getAttribute("data-k")];
-    b.addEventListener("change", function(){
-      var o = {};
-      boxes.forEach(function(x){ o[x.getAttribute("data-k")] = x.checked; });
-      try { localStorage.setItem(KEY, JSON.stringify(o)); } catch(e){}
+  document.addEventListener("DOMContentLoaded", function(){
+    /* ---------- 环境自检 ---------- */
+    var proto = location.protocol === "file:"
+      ? "file://（双击打开，无本地服务）"
+      : location.protocol.replace(":", "") + "//" + location.host;
+    var storageOk = (function(){ try { localStorage.setItem("__t","1"); localStorage.removeItem("__t"); return true; } catch(e){ return false; } })();
+
+    function renderEnv(){
+      var api = (CF && CF.apiStatus) ? CF.apiStatus() : null;
+      var writeTxt = api && api.available
+        ? "可用，归档将直写项目内 <b>课堂记录/</b>"
+        : "未检测到本地服务，写入时会要求选择一次目录";
+      document.getElementById("env").innerHTML =
+        "运行环境：<b>" + proto + "</b> · 本机存储" + (storageOk ? "可用" : "<span class=\"bad\">不可用（勾选不会保存）</span>") +
+        "<br>写入通道：" + writeTxt +
+        "<br>浏览器：" + navigator.userAgent.replace(/\s+/g, " ");
+    }
+    renderEnv();
+    setTimeout(renderEnv, 1500);
+
+    /* ---------- 运行自检 ---------- */
+    function refreshDiag(){
+      var mock = window.CFMock, api = window.ClassFlowCloud;
+      var id = api && api.getIdentity ? api.getIdentity() : null;
+      var st = mock && mock.stats ? mock.stats() : null;
+      var live = CF && CF.debugLive ? CF.debugLive() : null;
+      var parts = [];
+      parts.push("页面：" + location.pathname);
+      parts.push("cloud-mock.js：" + (mock ? "已加载" : "<span class=\"bad\">未加载</span>"));
+      parts.push("Cloud 接口：" + (api ? "就绪" : "缺失"));
+      parts.push("classflow.js：" + (CF ? "已加载" : "<span class=\"bad\">未加载</span>"));
+      parts.push("身份：" + (id ? (id.role + " / " + id.nickname + " / " + id.room) : "未进入课堂（点悬浮条「互动」）"));
+      parts.push("注入失败率：" + (st ? st.failRate : "-"));
+      parts.push("累计请求数：" + (st ? st.calls : "-"));
+      parts.push("轮询：" + (live ? (live.running ? "运行中" : "未运行") : "-"));
+      parts.push("失败计数：" + (live ? live.fails : "-"));
+      document.getElementById("diag").innerHTML = parts.join(" · ");
+    }
+    refreshDiag();
+    setInterval(refreshDiag, 1500);
+
+    /* ---------- 自测 ---------- */
+    var last = null;
+    function render(r){
+      var tb = document.querySelector("#res tbody");
+      var sum = document.getElementById("sum");
+      if(r.error){
+        tb.innerHTML = '<tr><td colspan="4" class="no">' + r.error + "</td></tr>";
+        sum.className = "sum is-bad";
+        sum.textContent = "无法运行";
+        return;
+      }
+      tb.innerHTML = r.rows.map(function(x){
+        return "<tr><td>" + x.module + "</td><td>" + x.name + "</td>" +
+          '<td class="' + (x.ok ? "yes" : "no") + '">' + (x.ok ? "通过" : "失败") + "</td>" +
+          "<td>" + (x.ok ? x.expect : "期望 " + x.expect + " / 实际 " + x.actual) + "</td></tr>";
+      }).join("");
+      sum.className = "sum " + (r.failed ? "is-bad" : "is-ok");
+      sum.textContent = "共 " + r.total + " 项 · 通过 " + r.passed + " · 失败 " + r.failed;
+    }
+    function runNow(){ last = window.CF_SUITE.run(); render(last); }
+    document.getElementById("run").addEventListener("click", runNow);
+
+    document.getElementById("export").addEventListener("click", function(){
+      if(!last || last.error){ alert("请先运行自测"); return; }
+      var lines = ["# ClassFlow 自测结果", "",
+        "- 时间：" + last.at, "- 环境：" + navigator.userAgent, "- 入口：" + location.href, "",
+        "- 合计：" + last.total + " 项，通过 " + last.passed + "，失败 " + last.failed, "",
+        "| 模块 | 断言 | 结果 | 期望 / 实际 |", "| --- | --- | --- | --- |"];
+      last.rows.forEach(function(x){
+        lines.push("| " + x.module + " | " + x.name + " | " + (x.ok ? "通过" : "失败") + " | " +
+          (x.ok ? x.expect : "期望 " + x.expect + " / 实际 " + x.actual) + " |");
+      });
+      var blob = new Blob(["\uFEFF" + lines.join("\n")], {type: "text/markdown;charset=utf-8"});
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = "自测结果.md";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
     });
-  });
 
-  document.getElementById("exportList").addEventListener("click", function(){
-    var lines = ["# 演示前检查清单", "", "- 运行环境：" + proto, "- 浏览器：" + navigator.userAgent, ""];
+    /* ---------- 检查清单 ---------- */
+    var KEY = "isad_demo_checklist_v1";
+    var boxes = [].slice.call(document.querySelectorAll("#checklist input[type=checkbox]"));
+    var saved = {};
+    try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch(e){ saved = {}; }
     boxes.forEach(function(b){
-      var li = b.parentNode;
-      lines.push("- [" + (b.checked ? "x" : " ") + "] " + li.textContent.trim());
+      b.checked = !!saved[b.getAttribute("data-k")];
+      b.addEventListener("change", function(){
+        var o = {};
+        boxes.forEach(function(x){ o[x.getAttribute("data-k")] = x.checked; });
+        try { localStorage.setItem(KEY, JSON.stringify(o)); } catch(e){}
+      });
     });
-    var blob = new Blob(["\uFEFF" + lines.join("\n")], {type: "text/markdown;charset=utf-8"});
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = "演示检查清单.md";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
-  });
+    document.getElementById("exportList").addEventListener("click", function(){
+      var lines = ["# 演示检查清单", "", "- 运行环境：" + proto, "- 浏览器：" + navigator.userAgent, ""];
+      boxes.forEach(function(b){
+        lines.push("- [" + (b.checked ? "x" : " ") + "] " + b.parentNode.textContent.trim());
+      });
+      var blob = new Blob(["\uFEFF" + lines.join("\n")], {type: "text/markdown;charset=utf-8"});
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = "演示检查清单.md";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+    });
+    document.getElementById("resetList").addEventListener("click", function(){
+      boxes.forEach(function(b){ b.checked = false; });
+      try { localStorage.removeItem(KEY); } catch(e){}
+    });
 
-  document.getElementById("resetList").addEventListener("click", function(){
-    boxes.forEach(function(b){ b.checked = false; });
-    try { localStorage.removeItem(KEY); } catch(e){}
+    /* ?auto=1 自动运行，便于直接截图留证 */
+    if(/[?&]auto=1/.test(location.search)) setTimeout(runNow, 200);
   });
 })();
 </script>

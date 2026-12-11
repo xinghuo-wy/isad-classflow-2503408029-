@@ -2,6 +2,8 @@
 
 本文件记录每次提交的**改动文件、改动原因、验证命令与结果**。提交信息遵循 `<type>(<scope>): <subject>` 约定。
 
+> **路径追溯说明**：第 1～17 条为历史记录，其中出现的 `test/roster-core.test.js`、`test/stats.test.js`、`test/archive.test.js`、`test/live-sync.test.js`、`test/browser-suite.html`、`mock/lab.html` 已由第 18 条统一收敛为 `test/suite.js` 与 `demo.html`；历史条目保持原样不改，以便与对应 commit 逐条对照。
+
 ## 总览
 
 | # | commit | 类型 | 摘要 | 影响文件 |
@@ -146,6 +148,17 @@
 - **验证**：`node --check`；`node tools/run-tests.js`（101 + 54 项通过）；无服务场景下点击「写入本地目录」应弹目录选择而不是下载。
 - **结果**：三处「写入本地目录」行为一致，均落盘到固定子文件夹。
 
+## 18. 本次提交 refactor(entry): 入口收敛为单一页面与单一断言源
+
+- **改动文件**：`demo.html`（重写）、`test/suite.js`（重写）、`tools/run-tests.js`（重写）、`classflow.js`（新增 `apiStatus()` 导出）；删除 `mock/lab.html`、`test/browser-suite.html`、`test/roster-core.test.js`、`test/stats.test.js`、`test/archive.test.js`、`test/live-sync.test.js`、`test/gen-sample.js`。
+- **为什么改**：同一份验收动作分散在三个页面（演示台、mock 验证页、浏览器自测页），同一个业务事实有两套断言（Node 101 项 + 浏览器 54 项），维护时容易改一处漏一处，判卷人也要记住三个地址才知道该点哪里。
+- **关键实现**：
+  - 页面入口合并为 `demo.html` 一个：环境自检 + 本地 mock（悬浮条「互动」直接可用）+ 运行自检面板 + 110 项自测 + 演示清单。
+  - 断言源合并为 `test/suite.js` 一份：把原 Node 四套的全部断言按模块并入，去重后共 110 项（名单 33 / 统计 23 / 归档 36 / 去重 8 / 哈希脱敏 7 / 口令 3），浏览器与命令行跑同一文件。
+  - `tools/run-tests.js` 不再逐套 spawn 子进程，只加载 `test/suite.js` 生成证据文件，避免「证据与页面结果不一致」。
+- **验证**：`node --check classflow.js / classflow-cloud.js / mock/cloud-mock.js`；`node tools/run-tests.js`（110 项，失败 0）；删除文件后全库扫描无残留引用。
+- **结果**：入口 3 → 1，断言实现 2 套 → 1 套，覆盖项数 101 → 110（合并时补入原来仅在 Node 侧断言的格式判定、行号追溯、attemptNo、幂等键长度等），删除 7 个冗余文件。
+
 ---
 
 ## 附：一键回归
@@ -153,8 +166,8 @@
 ```bash
 cd isad-classflow-2503408029
 node --check classflow.js && node --check classflow-cloud.js
-node test/roster-core.test.js && node test/stats.test.js && \
-node test/archive.test.js && node test/live-sync.test.js
+node tools/run-tests.js
 ```
 
-预期：4 套测试分别输出 33 / 23 / 36 / 9 项，失败 0。
+预期：单文件语法通过，`test/suite.js` 共 110 项断言失败 0（名单 33 / 统计 23 / 归档 36 / 去重 8 / 哈希脱敏 7 / 口令 3）。
+不装 Node 时，双击 `demo.html` 点「运行自测」执行同一份断言。

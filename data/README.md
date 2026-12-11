@@ -65,4 +65,4 @@ data/
 
 ## 样例
 
-`data/classroom/2026-12-11-ISAD/` 是由 `test/gen-sample.js` 依据 mock 课堂数据生成的样例，用于演示字段口径与 `git diff` 效果，非真实课堂数据。
+`data/classroom/2026-12-11-ISAD/` 是依据 mock 课堂数据生成的样例（生成脚本随测试收敛一并删除，产物保留），用于演示字段口径与 `git diff` 效果，非真实课堂数据。

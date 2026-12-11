@@ -224,7 +224,7 @@
 
   /* ---------------- 名单数据质量校验（纯函数，无 DOM 依赖） ----------------
      说明：本段刻意不访问 document / localStorage，便于在 Node 中直接做单元测试
-     （见 test/roster-core.test.js）。行号按「原始文本行号」计，含表头行。 */
+     （见 test/suite.js 名单模块）。行号按「原始文本行号」计，含表头行。 */
   function validateStudentId(sid){
     return SID_RE.test(trim(sid));
   }
@@ -2150,6 +2150,10 @@
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,
     buildArchiveFiles: buildArchiveFiles,
+    /* 供演示页显示「写入通道」状态，不触发新的探测 */
+    apiStatus: function(){
+      return {available: state.apiWrite === true, probed: state.apiWrite !== null};
+    },
     debugLive: function(){
       return {
         running: state.live.running,
