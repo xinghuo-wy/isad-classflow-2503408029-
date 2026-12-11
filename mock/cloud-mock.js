@@ -165,6 +165,21 @@
     if(!q) return Promise.reject(new Error("题目不存在"));
     return resp({id: q.id, answer_index: q.answer_index, explanation: q.explanation || ""});
   }
+  /* 教师专用：全部题目的答案键 */
+  function fetchQuestionKeys(){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可读取正确答案"));
+    return resp(db.questions.slice().sort(function(a, b){ return a.id - b.id; })
+      .map(function(q){ return {id: q.id, answer_index: q.answer_index}; }));
+  }
+  /* 教师专用：全部作答 */
+  function fetchAllAnswers(){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可读取全部作答"));
+    return resp(db.answers.filter(function(a){ return a.room === room(); })
+      .sort(function(a, b){ return a.id - b.id; })
+      .map(function(a){
+        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, created_at: a.created_at};
+      }));
+  }
   function poll(task, ms){
     var timer = null, stopped = false;
     function run(){
@@ -194,6 +209,8 @@
     withdrawQuestion: withdrawQuestion,
     submitAnswer: submitAnswer,
     fetchAnswers: fetchAnswers,
+    fetchAllAnswers: fetchAllAnswers,
+    fetchQuestionKeys: fetchQuestionKeys,
     fetchQuestionKey: fetchQuestionKey,
     poll: poll
   };

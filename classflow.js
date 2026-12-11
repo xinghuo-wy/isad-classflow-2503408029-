@@ -380,11 +380,6 @@
       return res;
     });
   }
-  function apiReadFile(path){
-    return fetch(BASE + "api/read?path=" + encodeURIComponent(path), {cache:"no-store"})
-      .then(function(r){ return r.ok ? r.text() : ""; })
-      .catch(function(){ return ""; });
-  }
   function getSetting(key){
     return openDb().then(function(db){
       return new Promise(function(resolve, reject){
@@ -464,37 +459,6 @@
     var err = new Error("NO_CHANNEL");
     err.code = "NO_CHANNEL";
     return Promise.reject(err);
-  }
-  /* 必须在点击的同一帧调用，否则浏览器会以「需要用户手势」拒绝 */
-  function ensureRecordRoot(){
-    if(state.recordRoot) return Promise.resolve(true);
-    if(!window.showDirectoryPicker) return Promise.resolve(false);
-    return window.showDirectoryPicker({id:"isad-record-root", mode:"readwrite"})
-      .then(function(picked){
-        state.recordRoot = picked;
-        return setSetting("recordRoot", picked).then(function(){ refreshRecordState(); return true; });
-      })
-      .catch(function(e){
-        if(e && e.name === "AbortError") toast("已取消选择目录", "warn");
-        return false;
-      });
-  }
-  function openSaveHelp(what){
-    var body =
-      '<p class="cf-sub">要写入固定文件夹，需要本地服务（<code>/api/write</code>）或一次目录授权，两者当前都不可用。</p>' +
-      '<p class="cf-sub">推荐：关闭本页，改用 <code>启动演示.cmd</code>（Windows）或 <code>sh 启动演示.sh</code>（macOS/Linux）打开，之后所有「写入」都会直接落到项目内 <code>课堂记录/</code>、<code>答题记录/</code>、<code>名单记录/</code>，不再弹窗。</p>' +
-      '<p class="cf-sub">临时方案：选择一个目录，本次写入会落到该目录下的同名子文件夹。</p>' +
-      '<p class="cf-sub">实在不行才用下载：' + esc(what) + '会作为文件保存到浏览器的下载目录。</p>';
-    var kind = what.indexOf("归档") > -1 ? "archive" : (what.indexOf("CSV") > -1 ? "stats" : "roster");
-    var foot =
-      '<button type="button" class="cf-btn" data-cf-modal="pickRecordRoot" data-what="' + kind + '">选择目录保存</button>' +
-      '<button type="button" class="cf-btn ghost" data-cf-modal="saveHelpDownload" data-what="' + kind + '">仍然下载</button>' +
-      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
-    openModal("无法直接写入文件夹", body, foot);
-  }
-  function readRecord(folder, rel){
-    if(state.recordRoot) return readTextUnder(state.recordRoot, (folder + "/" + rel).split("/"));
-    return apiReadFile(folder + "/" + rel);
   }
 
   function saveToRepo(){
@@ -762,6 +726,7 @@
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "liveRetry") retryLiveSync();
+      else if(a === "overall") openOverallPanel();
       else if(a === "saveStats") saveStatsToFolder();
       else if(a === "exportStats") exportStatsCsv();
       else if(a === "save") openUploadModal();
@@ -1382,7 +1347,8 @@
     var body =
       '<div class="cf-live-head"><span class="cf-badge teacher">教师端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
-      '<div class="cf-archive-bar"><button type="button" class="cf-btn ghost" data-cf-modal="changeCode">修改教师口令</button>' +
+      '<div class="cf-archive-bar"><button type="button" class="cf-btn ghost" data-cf-modal="overall">全班答题总览</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="changeCode">修改教师口令</button>' +
       '<button type="button" class="cf-btn" data-cf-modal="archiveOpen">结束课堂并归档</button>' +
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
       '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
@@ -1445,6 +1411,47 @@
       answerIndex: hasKey ? answerIndex : null,
       details: details
     };
+  }
+  /* 全课堂总览：把「全部题目 + 全部作答」聚合为
+       - students: 每人一行（已答题数 / 答对数 / 正确率 / 未答题数）
+       - perQuestion: 每题一行（有效作答 / 答对 / 正确率）
+     每题内部仍按昵称末次去重，与单题统计口径完全一致。 */
+  function overallOf(questions, answers){
+    var byQ = {};
+    (answers || []).forEach(function(a){
+      var k = String(a.question_id);
+      (byQ[k] = byQ[k] || []).push(a);
+    });
+    var students = {}, order = [], perQ = [];
+    var qs = questions || [];
+    qs.forEach(function(q){
+      var ai = (q.answer_index === null || q.answer_index === undefined) ? null : parseInt(q.answer_index, 10);
+      if(isNaN(ai)) ai = null;
+      var s = statsOf(byQ[String(q.id)] || [], ai);
+      perQ.push({
+        id: q.id, stem: q.stem, answerIndex: s.answerIndex,
+        total: s.total, correct: s.correct,
+        rate: s.total ? pctOf(s.correct, s.total) : "—",
+        details: s.details
+      });
+      s.details.forEach(function(d){
+        var st = students[d.name];
+        if(!st){ st = students[d.name] = {name: d.name, answered: 0, correct: 0}; order.push(d.name); }
+        st.answered++;
+        if(d.right) st.correct++;
+      });
+    });
+    var qn = qs.length;
+    var list = order.map(function(n){
+      var st = students[n];
+      return {
+        name: n, answered: st.answered, correct: st.correct,
+        unanswered: Math.max(0, qn - st.answered),
+        rate: st.answered ? pctOf(st.correct, st.answered) : "—"
+      };
+    });
+    list.sort(function(a, b){ return b.correct - a.correct || b.answered - a.answered; });
+    return {questionCount: qn, studentCount: list.length, students: list, perQuestion: perQ};
   }
   function pctOf(n, total){
     if(!total) return "0%";
@@ -1672,6 +1679,7 @@
   }
 
   var lastStats = null;
+  var lastOverall = null;
   function showStats(qid){
     var c = cloud();
     if(!c){ toast("云端数据层未就绪", "warn"); return; }
@@ -1692,39 +1700,47 @@
         room: (c.getIdentity() || {}).room || "",
         date: new Date().toISOString().slice(0, 10)};
 
-      var body =
-        '<div class="cf-stats-line"><b>#' + esc(qid) + " " + esc(stem) + "</b>" +
-        "<span>有效作答 " + s.total + " 份" + (s.dup ? " · 重复提交 " + s.dup + " 人次" : "") +
-        (s.invalid ? " · 无效选项 " + s.invalid + " 条" : "") + "</span></div>";
+      var body = '<div class="cf-dash-head">' +
+        '<div class="cf-dash-q">#' + esc(qid) + "　" + esc(stem) + "</div>" +
+        '<div class="cf-dash-kpi">' +
+          '<span class="cf-kpi"><b>' + (s.answerIndex === null || !s.total ? "—" : pctOf(s.correct, s.total)) + "</b><i>正确率</i></span>" +
+          '<span class="cf-kpi"><b>' + s.total + "</b><i>有效作答</i></span>" +
+          '<span class="cf-kpi"><b>' + (s.answerIndex === null ? "—" : "ABCD".charAt(s.answerIndex)) + "</b><i>正确答案</i></span>" +
+          (s.dup ? '<span class="cf-kpi"><b>' + s.dup + "</b><i>异常重复</i></span>" : "") +
+        "</div></div>";
 
       if(!s.total){
         body += '<div class="cf-empty">本题暂无作答，学生提交后会即时汇总。</div>';
       } else {
-        body += '<div class="cf-stats">' + ["A", "B", "C", "D"].map(function(k, i){
-          var right = s.answerIndex === i;
-          return '<span class="cf-stat' + (right ? " is-key" : "") + '">' + k + (right ? " ✓" : "") +
-            " <b>" + s.counts[i] + "</b> 人（" + pctOf(s.counts[i], s.total) + "）</span>";
+        body += '<div class="cf-bars">' + ["A", "B", "C", "D"].map(function(k, i){
+          var w = Math.round(s.counts[i] * 100 / s.total);
+          return '<div class="cf-bar-row' + (s.answerIndex === i ? " is-key" : "") + '">' +
+            '<span class="cf-bar-k">' + k + "</span>" +
+            '<div class="cf-bar-track"><div class="cf-bar-fill" style="width:' + w + '%"></div></div>' +
+            '<span class="cf-bar-v">' + s.counts[i] + " 人 · " + w + "%</span></div>";
+        }).join("") + "</div>";
+
+        body += '<div class="cf-people">' + s.details.map(function(d){
+          var cls = s.answerIndex === null ? "is-na" : (d.right ? "is-right" : "is-wrong");
+          return '<span class="cf-person ' + cls + '">' + esc(d.name) +
+            "<em>" + "ABCD".charAt(d.choice) + "</em></span>";
         }).join("") + "</div>";
       }
 
-      body += '<p class="cf-acc">' + (s.answerIndex === null
-        ? "正确率：不可用（未能读取答案列；学生端为列级权限禁止，教师端需走取答案通道）"
-        : "正确率 <b>" + pctOf(s.correct, s.total) + "</b>（" + s.correct + "/" + s.total + "），正确答案 " + "ABCD".charAt(s.answerIndex) + "。") + "</p>";
-
-      if(s.details.length){
-        body += '<div class="cf-live-list">' + s.details.slice().reverse().map(function(d){
-          return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(d.name) + "</span>" +
-            '<span class="cf-dm-text">' + "ABCD".charAt(d.choice) + (s.answerIndex === null ? "" : (d.right ? " ✓" : " ✗")) + "</span></div>";
-        }).join("") + "</div>";
+      if(s.answerIndex === null){
+        body += '<p class="cf-acc">正确率不可用：未能读取答案列（学生端为列级权限禁止，教师端需走取答案通道）。</p>';
+      }
+      if(s.invalid){
+        body += '<p class="cf-acc">另有 ' + s.invalid + " 条无效选项未计入。</p>";
       }
 
       var dis = s.total ? "" : " disabled";
       var foot =
-        '<button type="button" class="cf-btn" data-cf-modal="saveStats"' + dis + '>保存到「答题记录」</button>' +
-        '<button type="button" class="cf-btn ghost" data-cf-modal="exportStats"' + dis + '>下载 CSV</button>' +
+        '<button type="button" class="cf-btn" data-cf-modal="saveStats"' + dis + '>保存答题记录</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="overall">全班总览</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="recordRoot">保存位置</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
-      openModal("答题统计", body, foot);
+      openModal("本题答题情况", body, foot);
     }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
   }
   /* 统计汇总表的二维数组：键值区 + 选项表，导出 xlsx 用 */
@@ -1759,142 +1775,80 @@
     });
     return rows;
   }
-  /* 生成 xlsx（base64）。Excel / WPS 原生格式，不涉及编码协商，双击即正确显示 */
-  function buildStatsXlsxBase64(XLSX){
+  /* 一个课堂一份文件：全班总览 / 逐题汇总 / 答题明细 三个工作表。
+     每次由全量数据重新生成并覆盖，天然不产生重复行，也无需追加合并。 */
+  function buildRecordsXlsx(XLSX, room, data, o){
     var wb = XLSX.utils.book_new();
-    var ws1 = XLSX.utils.aoa_to_sheet(statsAoaSummary(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s));
-    ws1["!cols"] = [{wch: 22}, {wch: 44}, {wch: 8}, {wch: 8}, {wch: 14}];
-    XLSX.utils.book_append_sheet(wb, ws1, "统计汇总");
-    var ws2 = XLSX.utils.aoa_to_sheet(statsAoaDetails(lastStats.s));
-    ws2["!cols"] = [{wch: 6}, {wch: 18}, {wch: 8}, {wch: 10}];
-    XLSX.utils.book_append_sheet(wb, ws2, "答题明细");
+
+    var ov = [["姓名", "已答", "答对", "未答", "正确率"]];
+    o.students.forEach(function(x){
+      ov.push([x.name, x.answered + "/" + o.questionCount, x.correct, x.unanswered, x.rate]);
+    });
+    var ws1 = XLSX.utils.aoa_to_sheet(ov);
+    ws1["!cols"] = [{wch: 16}, {wch: 10}, {wch: 8}, {wch: 8}, {wch: 10}];
+    XLSX.utils.book_append_sheet(wb, ws1, "全班总览");
+
+    var qs = [["题号", "题干", "正确答案", "有效作答", "答对", "正确率"]];
+    o.perQuestion.forEach(function(p){
+      qs.push([p.id, p.stem,
+        p.answerIndex === null ? "不可用" : "ABCD".charAt(p.answerIndex),
+        p.total, p.correct, p.rate]);
+    });
+    var ws2 = XLSX.utils.aoa_to_sheet(qs);
+    ws2["!cols"] = [{wch: 6}, {wch: 46}, {wch: 10}, {wch: 10}, {wch: 8}, {wch: 10}];
+    XLSX.utils.book_append_sheet(wb, ws2, "逐题汇总");
+
+    var dt = [["题号", "题干", "姓名/昵称", "选择", "是否正确"]];
+    o.perQuestion.forEach(function(p){
+      (p.details || []).forEach(function(d){
+        dt.push([p.id, p.stem, d.name, "ABCD".charAt(d.choice),
+          p.answerIndex === null ? "不可用" : (d.right ? "正确" : "错误")]);
+      });
+    });
+    var ws3 = XLSX.utils.aoa_to_sheet(dt);
+    ws3["!cols"] = [{wch: 6}, {wch: 40}, {wch: 16}, {wch: 8}, {wch: 10}];
+    XLSX.utils.book_append_sheet(wb, ws3, "答题明细");
+
     return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
   }
-  function statsFileName(){
-    return (lastStats.date || "未定日期") + "-Q" + lastStats.qid + ".csv";
-  }
-  function readTextUnder(root, parts){
-    var walk = Promise.resolve(root);
-    for(var i = 0; i < parts.length - 1; i++){
-      (function(dir){
-        walk = walk.then(function(h){ return h.getDirectoryHandle(dir, {create:true}); });
-      })(parts[i]);
-    }
-    return walk
-      .then(function(dirH){ return dirH.getFileHandle(parts[parts.length - 1], {create:false}); })
-      .then(function(fh){ return fh.getFile(); })
-      .then(function(file){ return file.text(); })
-      .catch(function(){ return ""; });
-  }
-  /* 把一节课的答题记录写进用户选定的目录：
-     <root>/答题记录/<课堂号>/<日期>-Q<题号>.csv  （每题一份明细）
-     <root>/答题记录/<课堂号>/答题汇总.csv          （该课堂逐题追加，形成每节课总览）
-     目录句柄首次由用户选择，之后记住；权限失效时会重新请求。 */
-  /* 剥离开头的 BOM：fetch().text() 与 File.text() 都会按规范去掉 BOM，
-     读回的内容可能已无 BOM，也可能仍带，统一剥一次避免叠加。 */
-  function stripBom(s){
-    return String(s == null ? "" : s).replace(/^\uFEFF/, "");
-  }
-  /* 解析一行 CSV（处理双引号转义与含逗号的字段） */
-  function splitCsvLine(line){
-    var out = [], cur = "", inQ = false;
-    for(var i = 0; i < line.length; i++){
-      var ch = line.charAt(i);
-      if(inQ){
-        if(ch === '"'){
-          if(line.charAt(i + 1) === '"'){ cur += '"'; i++; }
-          else inQ = false;
-        } else cur += ch;
-      } else if(ch === '"'){ inQ = true; }
-      else if(ch === ","){ out.push(cur); cur = ""; }
-      else cur += ch;
-    }
-    out.push(cur);
-    return out;
-  }
-  /* 汇总表按「日期 + 题号」覆盖：同一题多存几次只保留最新一行，不再堆叠。
-     旧版 7 列表头（无答错与名单列）会自动迁移，不丢历史行。 */
-  function upsertSummaryCsv(existing, header, row, keyDate, keyQid){
-    var head = header.replace(/\r?\n$/, "");
-    var lines = String(existing || "").replace(/^\uFEFF/, "").split(/\r?\n/)
-      .filter(function(x){ return x.trim() !== ""; });
-    var rows = [];
-    if(lines.length > 1){
-      var cols = splitCsvLine(lines[0]).length;
-      for(var i = 1; i < lines.length; i++){
-        var c = splitCsvLine(lines[i]);
-        if(c.length < 4) continue;
-        if(cols === 7){
-          /* 旧 7 列：日期,题目ID,题干,有效作答,答对人数,正确率,保存时间 → 迁移到 10 列 */
-          var total = parseInt(c[3], 10) || 0;
-          var right = parseInt(c[4], 10) || 0;
-          c = [c[0], c[1], c[2], c[3], String(right), String(total - right), c[5], "", "", c[6]];
-        }
-        rows.push(c);
-      }
-    }
-    var fresh = splitCsvLine(String(row).replace(/\r?\n$/, ""));
-    /* 同键的所有历史行一律剔除，只在首次出现的位置放最新一条 */
-    var merged = [], placed = false;
-    rows.forEach(function(r){
-      if(String(r[0]) === String(keyDate) && String(r[1]) === String(keyQid)){
-        if(!placed){ merged.push(fresh); placed = true; }
-      } else {
-        merged.push(r);
-      }
-    });
-    if(!placed) merged.push(fresh);
-    var body = merged.map(function(r){ return r.map(csvCell).join(","); });
-    return "\uFEFF" + [head].concat(body).join("\r\n") + "\r\n";
-  }
-  function statsFilesForSave(existingSummary, xlsxB64){
-    var room = lastStats.room || "ISAD";
-    var rel = room + "/" + statsFileName();
-    var header = "日期,题目ID,题干,有效作答,答对人数,答错人数,正确率,答对名单,答错名单,保存时间\r\n";
-    var st = lastStats.s;
-    var noKey = st.answerIndex === null;
-    var rightNames = [], wrongNames = [];
-    st.details.forEach(function(d){
-      if(noKey) return;
-      (d.right ? rightNames : wrongNames).push(d.name);
-    });
-    var row = [lastStats.date, lastStats.qid, lastStats.stem, st.total,
-      noKey ? "" : st.correct,
-      noKey ? "" : (st.total - st.correct),
-      noKey ? "不可用" : pctOf(st.correct, st.total),
-      noKey ? "不可用" : rightNames.join("、"),
-      noKey ? "不可用" : wrongNames.join("、"),
-      new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
-    var files = {};
-    files[rel] = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
-    /* 同时产出 xlsx：Excel/WPS 双击即正确显示，彻底避开 CSV 的编码协商问题 */
-    if(xlsxB64) files[room + "/" + statsFileName().replace(/\.csv$/, ".xlsx")] = {__b64: xlsxB64};
-    files[room + "/答题汇总.csv"] = upsertSummaryCsv(existingSummary, header, row, lastStats.date, lastStats.qid);
-    return {files: files, rel: rel};
-  }
+  /* 保存答题记录：只写一个 xlsx（<root>/答题记录/<课堂号>/答题记录-<课堂号>.xlsx）。
+     目录句柄首次由用户选择，之后记住；权限失效时借本次点击重新申请。 */
   function saveStatsToFolder(){
     if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
-    var room = lastStats.room || "ISAD";
+    var room = (cloud() && cloud().getIdentity ? (cloud().getIdentity() || {}).room : "") || lastStats.room || "ISAD";
     var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
+    var relName = "答题记录-" + room + ".xlsx";
     ready.then(function(ok){
-      if(!ok){ openSaveHelp("答题统计 CSV"); return; }
-      /* xlsx 优先；解析库加载失败时降级为只写 CSV，不阻断保存 */
-      var xlsxP = loadXlsxLib().then(function(XLSX){
-        try { return buildStatsXlsxBase64(XLSX); } catch(e){ return ""; }
-      }).catch(function(){ return ""; });
-      return xlsxP.then(function(b64){
-        return readRecord(RECORD_DIR.answers, room + "/答题汇总.csv").then(function(existing){
-          var pack = statsFilesForSave(existing, b64);
-          return writeRecords(RECORD_DIR.answers, pack.files).then(function(res){
-            toast("已保存到 " + res.target + "/" + (b64 ? "含 Excel 与 CSV 两份" : "仅 CSV，Excel 解析库未就绪"));
+      if(!ok){ openSaveHelp("答题记录"); return; }
+      /* 优先拉全量（全部题目 + 全部作答）生成完整报告；拉不到则退化为仅含当前题 */
+      return collectAll().catch(function(){ return null; }).then(function(d){
+        return loadXlsxLib().then(function(XLSX){
+          var payload;
+          if(d && d.questions && d.questions.length){
+            payload = {questions: d.questions, answers: d.answers};
+          } else {
+            var qs = [{id: lastStats.qid, stem: lastStats.stem,
+              options: JSON.stringify(lastStats.opts || []), answer_index: lastStats.s.answerIndex}];
+            var ans = lastStats.s.details.map(function(x){
+              return {question_id: lastStats.qid, display_name: x.name, choice: x.choice};
+            });
+            payload = {questions: qs, answers: ans};
+          }
+          var o = overallOf(payload.questions, payload.answers);
+          var b64 = buildRecordsXlsx(XLSX, room, payload, o);
+          var files = {};
+          files[relName] = {__b64: b64};
+          return writeRecords(RECORD_DIR.answers, files).then(function(res){
+            toast("已保存 " + res.target + "/" + relName + "（" + o.questionCount + " 题 · " + o.studentCount + " 人）");
           });
         });
       });
     }).catch(function(err){
-      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("答题统计 CSV"); return; }
+      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("答题记录"); return; }
       toast("写入失败：" + (err.message || ""), "warn");
     });
   }
+
   function exportStatsCsv(){
     if(!lastStats){ toast("暂无可导出的统计", "warn"); return; }
     var name = "答题统计-" + (lastStats.room || "room") + "-" + (lastStats.date || "未定日期") + "-Q" + lastStats.qid + ".csv";
@@ -1908,6 +1862,71 @@
     var box = byId("cfCsvText");
     if(box){ box.focus(); box.select(); }
     toast("已生成 CSV 文本，可直接复制", "warn");
+  }
+  /* 拉取「全部题目 + 全部答案键 + 全部作答」，供总览与导出复用 */
+  function collectAll(){
+    var c = cloud();
+    if(!c || typeof c.fetchAllAnswers !== "function"){
+      return Promise.reject(new Error("当前数据层不支持批量读取"));
+    }
+    return Promise.all([
+      c.fetchQuestions(0),
+      (typeof c.fetchQuestionKeys === "function")
+        ? c.fetchQuestionKeys().catch(function(){ return []; })
+        : Promise.resolve([]),
+      c.fetchAllAnswers()
+    ]).then(function(r){
+      var keys = {};
+      (r[1] || []).forEach(function(k){ keys[String(k.id)] = k.answer_index; });
+      var qs = (r[0] || []).map(function(q){
+        q.answer_index = (keys[String(q.id)] === undefined) ? null : keys[String(q.id)];
+        return q;
+      });
+      return {questions: qs, answers: r[2] || []};
+    });
+  }
+  /* 全班答题总览：每人一行（答对 / 已答 / 正确率），并按答对数排序 */
+  function openOverallPanel(){
+    openModal("全班答题总览", '<div class="cf-empty">正在汇总全部作答…</div>',
+      '<button type="button" class="cf-btn" data-cf-modal="saveStats">保存到答题记录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+    collectAll().then(function(d){
+      var o = overallOf(d.questions, d.answers);
+      lastOverall = {room: (cloud().getIdentity() || {}).room || "", data: d, overall: o};
+      if(!o.studentCount){
+        openModal("全班答题总览", '<div class="cf-empty">还没有人作答。</div>',
+          '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+        return;
+      }
+      var totalAns = 0, totalRight = 0;
+      o.students.forEach(function(x){ totalAns += x.answered; totalRight += x.correct; });
+      var avg = totalAns ? pctOf(totalRight, totalAns) : "—";
+      var body = '<div class="cf-dash-head">' +
+        '<div class="cf-dash-q">共 ' + o.questionCount + " 道题 · " + o.studentCount + " 人参与</div>" +
+        '<div class="cf-dash-kpi">' +
+          '<span class="cf-kpi"><b>' + avg + "</b><i>整体正确率</i></span>" +
+          '<span class="cf-kpi"><b>' + totalRight + "/" + totalAns + "</b><i>答对 / 已答</i></span>" +
+          '<span class="cf-kpi"><b>' + o.students[0].correct + "</b><i>最高答对数</i></span>" +
+        "</div></div>";
+      body += '<div class="cf-ov-wrap"><table class="cf-ov"><thead><tr>' +
+        "<th>姓名</th><th>已答</th><th>答对</th><th>正确率</th></tr></thead><tbody>" +
+        o.students.map(function(x){
+          var rate = x.answered ? Math.round(x.correct * 100 / x.answered) : 0;
+          var cls = rate >= 60 ? "" : (rate > 0 ? " is-low" : " is-zero");
+          return "<tr><td>" + esc(x.name) + "</td>" +
+            '<td class="num">' + x.answered + "/" + o.questionCount + "</td>" +
+            '<td class="num">' + x.correct + "</td>" +
+            '<td><div class="cf-rate"><div class="cf-mini' + cls + '"><i style="width:' + rate + '%"></i></div>' +
+            "<span>" + (x.answered ? rate + "%" : "—") + "</span></div></td></tr>";
+        }).join("") + "</tbody></table></div>";
+      body += '<p class="cf-acc">仅统计已作答的题目；未作答题不计入正确率。</p>';
+      openModal("全班答题总览", body,
+        '<button type="button" class="cf-btn" data-cf-modal="saveStats">保存到答题记录</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+    }).catch(function(err){
+      openModal("全班答题总览", '<div class="cf-empty">汇总失败：' + esc(err.message || "未知错误") + "</div>",
+        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+    });
   }
   function openStudentPanel(id){
     var body =
@@ -2295,12 +2314,11 @@
     validateStudentId: validateStudentId,
     validateRoster: validateRoster,
     statsOf: statsOf,
+    overallOf: overallOf,
     statsCsv: statsCsv,
-    stripBom: stripBom,
     statsAoaSummary: statsAoaSummary,
     statsAoaDetails: statsAoaDetails,
-    splitCsvLine: splitCsvLine,
-    upsertSummaryCsv: upsertSummaryCsv,
+    buildRecordsXlsx: buildRecordsXlsx,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,

@@ -191,6 +191,33 @@
     });
   }
 
+  /* 教师专用：一次取回本课堂全部题目答案键，供「全员总览」批量计算，避免按题循环请求 */
+  function fetchQuestionKeys(){
+    if(!state.identity || state.identity.role !== "teacher"){
+      return Promise.reject(new Error("仅教师可读取正确答案"));
+    }
+    return ensureClient().then(function(c){
+      return c.database.from("cf_questions")
+        .select("id, answer_index")
+        .eq("room", roomOf())
+        .order("id", {ascending:true})
+        .limit(500);
+    }).then(unwrap);
+  }
+  /* 教师专用：一次取回本课堂全部作答 */
+  function fetchAllAnswers(){
+    if(!state.identity || state.identity.role !== "teacher"){
+      return Promise.reject(new Error("仅教师可读取全部作答"));
+    }
+    return ensureClient().then(function(c){
+      return c.database.from("cf_answers")
+        .select("id, question_id, display_name, choice, created_at")
+        .eq("room", roomOf())
+        .order("id", {ascending:true})
+        .limit(2000);
+    }).then(unwrap);
+  }
+
   /* ---------------- 轮询调度 ---------------- */
   function poll(task, ms){
     var timer = null, stopped = false;
@@ -219,6 +246,8 @@
     withdrawQuestion: withdrawQuestion,
     submitAnswer: submitAnswer,
     fetchAnswers: fetchAnswers,
+    fetchAllAnswers: fetchAllAnswers,
+    fetchQuestionKeys: fetchQuestionKeys,
     poll: poll
   };
 })();
