@@ -212,6 +212,26 @@
     eq("统计", "无效选项单独计数", s4.invalid, 2);
 
     /* CSV 内容可复核 */
+    /* xlsx 输出：Excel/WPS 原生格式，不涉及编码协商（纯函数断言，不依赖 SheetJS） */
+    var aoaS = CF.statsAoaSummary(7, "需求分析阶段的核心产出是什么？", ["需求规格说明书", "项目计划", "", ""], s);
+    eq("统计", "xlsx 汇总首行为题目键值", aoaS[0][0], "题目ID");
+    eq("统计", "xlsx 汇总含题干", aoaS[1][1], "需求分析阶段的核心产出是什么？");
+    eq("统计", "xlsx 汇总含有效作答", aoaS[2][1], 3);
+    ok("统计", "xlsx 汇总含选项表头（5 列）",
+      aoaS.some(function(r){ return r[0] === "选项" && r.length === 5; }));
+    ok("统计", "xlsx 汇总在异常重复时计入该行",
+      aoaS.some(function(r){ return r[0] === "异常重复提交（按末次计票）"; }));
+    var aoaNoDup = CF.statsAoaSummary(7, "题干", ["A", "B", "", ""],
+      CF.statsOf([{id: 1, display_name: "甲", choice: 0}], 0));
+    ok("统计", "xlsx 汇总无重复时不出现该行",
+      !aoaNoDup.some(function(r){ return r[0] === "异常重复提交（按末次计票）"; }));
+    var aoaD = CF.statsAoaDetails(s);
+    eq("统计", "xlsx 明细首行为表头", aoaD[0][0], "序号");
+    eq("统计", "xlsx 明细人数与去重后一致", aoaD.length - 1, s.total);
+    eq("统计", "xlsx 明细标注对错", aoaD[1][3], "错误");
+    var aoaEmpty = CF.statsAoaDetails(CF.statsOf([], 0));
+    ok("统计", "xlsx 空作答给出占位", aoaEmpty[1][1].indexOf("暂无作答") > -1);
+
     /* BOM 与追加：Excel 打开 CSV 依赖 UTF-8 BOM，追加时不能丢（缺陷 D-07） */
     eq("统计", "汇总首次写入以 BOM 开头", CF.appendSummaryCsv("", "h\r\n", "r\r\n").charCodeAt(0), 0xFEFF);
     eq("统计", "已有文件追加后仍以 BOM 开头",

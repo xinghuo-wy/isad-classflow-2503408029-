@@ -1742,6 +1742,49 @@
       openModal("答题统计", body, foot);
     }).catch(function(err){ toast(err.message || "统计加载失败", "warn"); });
   }
+  /* 统计汇总表的二维数组：键值区 + 选项表，导出 xlsx 用 */
+  function statsAoaSummary(qid, stem, opts, s){
+    var rows = [
+      ["题目ID", qid],
+      ["题干", stem],
+      ["有效作答（去重后）", s.total]
+    ];
+    if(s.dup) rows.push(["异常重复提交（按末次计票）", s.dup]);
+    rows.push(["正确答案", s.answerIndex === null ? "不可用" : "ABCD".charAt(s.answerIndex)]);
+    rows.push(["正确率", s.answerIndex === null ? "不可用" : (s.correct + "/" + s.total + " = " + pctOf(s.correct, s.total))]);
+    rows.push([]);
+    rows.push(["选项", "选项内容", "人数", "占比", "是否正确答案"]);
+    ["A", "B", "C", "D"].forEach(function(k, i){
+      rows.push([k, (opts && opts[i]) || "", s.counts[i], pctOf(s.counts[i], s.total),
+        (s.answerIndex === i ? "是" : "")]);
+    });
+    return rows;
+  }
+  /* 逐人明细的二维数组 */
+  function statsAoaDetails(s){
+    var rows = [["序号", "姓名/昵称", "选择", "是否正确"]];
+    if(!s.details.length){
+      rows.push(["", "（本题暂无作答）", "", ""]);
+      return rows;
+    }
+    var noKey = s.answerIndex === null;
+    s.details.forEach(function(d, i){
+      rows.push([i + 1, d.name, "ABCD".charAt(d.choice),
+        (noKey ? "不可用" : (d.right ? "正确" : "错误"))]);
+    });
+    return rows;
+  }
+  /* 生成 xlsx（base64）。Excel / WPS 原生格式，不涉及编码协商，双击即正确显示 */
+  function buildStatsXlsxBase64(XLSX){
+    var wb = XLSX.utils.book_new();
+    var ws1 = XLSX.utils.aoa_to_sheet(statsAoaSummary(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s));
+    ws1["!cols"] = [{wch: 22}, {wch: 44}, {wch: 8}, {wch: 8}, {wch: 14}];
+    XLSX.utils.book_append_sheet(wb, ws1, "统计汇总");
+    var ws2 = XLSX.utils.aoa_to_sheet(statsAoaDetails(lastStats.s));
+    ws2["!cols"] = [{wch: 6}, {wch: 18}, {wch: 8}, {wch: 10}];
+    XLSX.utils.book_append_sheet(wb, ws2, "答题明细");
+    return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
+  }
   function statsFileName(){
     return (lastStats.date || "未定日期") + "-Q" + lastStats.qid + ".csv";
   }
@@ -1774,7 +1817,7 @@
     var body = existing ? stripBom(existing) : header;
     return "\uFEFF" + body + row;
   }
-  function statsFilesForSave(existingSummary){
+  function statsFilesForSave(existingSummary, xlsxB64){
     var room = lastStats.room || "ISAD";
     var rel = room + "/" + statsFileName();
     var header = "日期,题目ID,题干,有效作答,答对人数,正确率,保存时间\r\n";
@@ -1784,6 +1827,8 @@
       new Date().toLocaleString("zh-CN")].map(csvCell).join(",") + "\r\n";
     var files = {};
     files[rel] = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
+    /* 同时产出 xlsx：Excel/WPS 双击即正确显示，彻底避开 CSV 的编码协商问题 */
+    if(xlsxB64) files[room + "/" + statsFileName().replace(/\.csv$/, ".xlsx")] = {__b64: xlsxB64};
     files[room + "/答题汇总.csv"] = appendSummaryCsv(existingSummary, header, row);
     return {files: files, rel: rel};
   }
@@ -1793,10 +1838,16 @@
     var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
     ready.then(function(ok){
       if(!ok){ openSaveHelp("答题统计 CSV"); return; }
-      return readRecord(RECORD_DIR.answers, room + "/答题汇总.csv").then(function(existing){
-        var pack = statsFilesForSave(existing);
-        return writeRecords(RECORD_DIR.answers, pack.files).then(function(res){
-          toast("已保存到 " + res.target + "/" + pack.rel);
+      /* xlsx 优先；解析库加载失败时降级为只写 CSV，不阻断保存 */
+      var xlsxP = loadXlsxLib().then(function(XLSX){
+        try { return buildStatsXlsxBase64(XLSX); } catch(e){ return ""; }
+      }).catch(function(){ return ""; });
+      return xlsxP.then(function(b64){
+        return readRecord(RECORD_DIR.answers, room + "/答题汇总.csv").then(function(existing){
+          var pack = statsFilesForSave(existing, b64);
+          return writeRecords(RECORD_DIR.answers, pack.files).then(function(res){
+            toast("已保存到 " + res.target + "/" + (b64 ? "含 Excel 与 CSV 两份" : "仅 CSV，Excel 解析库未就绪"));
+          });
         });
       });
     }).catch(function(err){
@@ -2111,6 +2162,18 @@
     }
     step();
   }
+  /* base64 转字节：xlsx 等二进制文件经 JSON 传输时用 base64 承载 */
+  function b64ToBytes(b64){
+    var bin = atob(String(b64 == null ? "" : b64));
+    var out = new Uint8Array(bin.length);
+    for(var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  /* 值可以是字符串（文本）或 {__b64: "..."}（二进制） */
+  function writableValue(v){
+    if(v && typeof v === "object" && v.__b64) return b64ToBytes(v.__b64);
+    return String(v == null ? "" : v);
+  }
   function writeFilesUnder(root, files){
     return Object.keys(files).reduce(function(chain, path){
       return chain.then(function(){
@@ -2122,7 +2185,7 @@
         return walk
           .then(function(dirH){ return dirH.getFileHandle(seg[seg.length - 1], {create:true}); })
           .then(function(fh){ return fh.createWritable(); })
-          .then(function(w){ return w.write(files[path]).then(function(){ return w.close(); }); });
+          .then(function(w){ return w.write(writableValue(files[path])).then(function(){ return w.close(); }); });
       });
     }, Promise.resolve());
   }
@@ -2195,6 +2258,8 @@
     statsCsv: statsCsv,
     stripBom: stripBom,
     appendSummaryCsv: appendSummaryCsv,
+    statsAoaSummary: statsAoaSummary,
+    statsAoaDetails: statsAoaDetails,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,

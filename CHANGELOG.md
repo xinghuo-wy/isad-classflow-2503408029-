@@ -190,6 +190,18 @@
 - **验证**：`node --check`；`node tools/run-tests.js`（127 项，失败 0，统计模块 33 → 40，新增 7 条 BOM/追加断言）；用真实本地服务做端到端复测，二次追加后文件头仍为 `efbbbf`，中文可正常解码。
 - **结果**：`答题记录/` 下两个 CSV 在任何保存次数下都能被 Excel 直接正确打开；已存在的乱码文件重新保存一次即被覆盖修正。
 
+## 22. 本次提交 feat(stats): 答题记录同时输出 xlsx，彻底摆脱 CSV 编码协商
+
+- **改动文件**：`classflow.js`（新增 `b64ToBytes()`、`writableValue()`、`statsAoaSummary()`、`statsAoaDetails()`、`buildStatsXlsxBase64()`，改写 `writeFilesUnder()` 与 `saveStatsToFolder()`）、`tools/serve.ps1`、`tools/serve.py`、`test/suite.js`、`demo.html`、`05/07` 文档
+- **为什么改**：用户反馈「重存后逐题 CSV 也乱码」。实测本地文件为合法 UTF-8 + BOM（`ef bb bf` 开头，Python 严格解码无误），说明写入侧正常，乱码发生在打开环节——部分 Excel / WPS 版本对 `.csv` 不认 BOM、按本地代码页解析。**CSV 的编码协商无法在所有软件上可靠解决**，因此改为同时产出 Excel 原生格式。
+- **关键实现**：
+  - 用仓库内置 SheetJS（`vendor/xlsx.full.min.js`，1.15.0）生成工作簿，含「统计汇总」与「答题明细」两个工作表；
+  - 二进制经 JSON 传输无法直传，故约定 `{"__b64": "..."}`：两个服务端实现均识别该标记（Win 端走 `FromBase64String` + `WriteAllBytes`，Python 端走 `b64decode` + `wb`），浏览器目录通道则转 `Uint8Array` 交给 `createWritable().write()`；
+  - xlsx 生成失败时降级为只写 CSV，不阻断保存；CSV 保留（UTF-8 BOM），便于 `git diff` 与程序读取。
+- **顺带修复**：`tools/serve.ps1` 因新增中文注释，在 WinPS 5.1 下被按 ANSI 误读而解析失败，已改为 UTF-8 with BOM 保存。
+- **验证**：`node --check`；`node tools/run-tests.js`（137 项，失败 0，统计模块 40 → 50，新增 10 条 xlsx 结构断言）；端到端实测：经接口写入的 `.xlsx` 落盘 17832 字节、头部 `50 4b 03 04`（ZIP），用 SheetJS 读回两个工作表，中文完全正确。
+- **结果**：答题记录目录下同时有 `.xlsx`（双击即正确显示）与 `.csv`（供程序与版本对比）；不再依赖任何软件的编码设置。
+
 ---
 
 ## 附：一键回归

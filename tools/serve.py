@@ -8,6 +8,7 @@
 其余路径按静态文件返回（默认 / -> demo.html）。
 用法：python3 tools/serve.py [端口]
 """
+import base64
 import json
 import os
 import sys
@@ -85,8 +86,13 @@ class Handler(SimpleHTTPRequestHandler):
                     failed.append(name)
                     continue
                 os.makedirs(os.path.dirname(full), exist_ok=True)
-                with open(full, "w", encoding="utf-8", newline="") as fh:
-                    fh.write(str(content))
+                # {"__b64": "..."} 表示二进制（xlsx 等），否则按 UTF-8 文本写
+                if isinstance(content, dict) and "__b64" in content:
+                    with open(full, "wb") as fh:
+                        fh.write(base64.b64decode(str(content["__b64"])))
+                else:
+                    with open(full, "w", encoding="utf-8", newline="") as fh:
+                        fh.write(str(content))
                 count += 1
             return self._send_json({"ok": True, "count": count, "failed": failed, "folder": folder})
         except Exception as exc:  # noqa: BLE001

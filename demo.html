@@ -45,7 +45,7 @@
 <main class="wrap">
   <h1>ClassFlow 演示与自测</h1>
   <p class="lead">《信息系统分析与设计》期末上机 · 2503408029 王宇<br>
-  本页是<b>唯一入口</b>：功能验证、127 项自测、演示清单都在这一个页面里。不需要安装 Node、Python 或数据库，双击即可打开；
+  本页是<b>唯一入口</b>：功能验证、137 项自测、演示清单都在这一个页面里。不需要安装 Node、Python 或数据库，双击即可打开；
   需要「写入固定文件夹」时再由 <span class="mono">启动演示.cmd</span> / <span class="mono">sh 启动演示.sh</span> 起本地服务。</p>
 
   <div class="env" id="env">正在检测运行环境…</div>
@@ -62,7 +62,7 @@
 
   <div class="diag" id="diag">运行自检加载中…</div>
 
-  <h2>二、自测（127 项断言）</h2>
+  <h2>二、自测（137 项断言）</h2>
   <p class="hint">断言源只有一份 <span class="mono">test/suite.js</span>，本页在浏览器里直接运行；
   命令行 <span class="mono">node tools/run-tests.js</span> 跑的是同一个文件，结果必然一致。</p>
   <div class="bar">
@@ -78,11 +78,11 @@
     <li><input type="checkbox" data-k="S1"><span><b>S1 导入预览</b>：教材首页 → 名单 → 粘贴 <span class="mono">test/fixtures/roster-boundary.csv</span> → 解析，应显示「共 20 行 · 可导入 16 · 跳过 4（重复 2 / 格式 2）」</span></li>
     <li><input type="checkbox" data-k="S2"><span><b>S2 导入完成</b>：确认导入后显示「成功 16 行 / 跳过 4 行」+ 逐行原因表；<b>不弹下载</b>，名单已存本机</span></li>
     <li><input type="checkbox" data-k="S3"><span><b>S3 答题统计</b>：本页 → 互动 → 已发布题目 → 答题统计，A 3 / B 2 / C 1 / D 0，有效 6 份，正确率 50%（3/6），A 带 ✓</span></li>
-    <li><input type="checkbox" data-k="S4"><span><b>S4 答题记录</b>：点「保存到答题记录」→ 生成 <span class="mono">答题记录/ISAD/2026-12-11-Q1.csv</span> 与 <span class="mono">答题汇总.csv</span>；CSV 前半为汇总、后半为<b>逐人明细（谁选了什么、正确还是错误）</b>，Excel 打开中文不乱码</span></li>
+    <li><input type="checkbox" data-k="S4"><span><b>S4 答题记录</b>：点「保存到答题记录」→ 生成 <span class="mono">答题记录/ISAD/2026-12-11-Q1.csv</span> 与 <span class="mono">答题汇总.csv</span>；同时生成 <span class="mono">.xlsx</span>（Excel 原生格式，任何软件打开都不会乱码）与 <span class="mono">.csv</span>；xlsx 含「统计汇总 + 答题明细」两个工作表</span></li>
     <li><input type="checkbox" data-k="S5"><span><b>S5 归档面板</b>：教师端「结束课堂并归档」，核对六个文件与幂等键</span></li>
     <li><input type="checkbox" data-k="S6"><span><b>S6 归档落地</b>：点「写入本地目录」，<b>不弹任何窗口</b>，直接生成 <span class="mono">课堂记录/2026-12-11-ISAD/</span> 六个文件</span></li>
     <li><input type="checkbox" data-k="S7"><span><b>S7 同步降级与恢复</b>：控制台 <span class="mono">CFMock.setFailRate(1)</span> → 状态条 2 秒内变红，约 8 秒后「同步已暂停 + 立即重试」；<b>先执行 <span class="mono">CFMock.setFailRate(0)</span></b> 再点「立即重试」，应回到绿色「同步正常」</span></li>
-    <li><input type="checkbox" data-k="S8"><span><b>S8 自测</b>：本页点「运行自测」，127 项失败 0，导出 Markdown 留档</span></li>
+    <li><input type="checkbox" data-k="S8"><span><b>S8 自测</b>：本页点「运行自测」，137 项失败 0，导出 Markdown 留档</span></li>
   </ol>
 
   <div class="bar">

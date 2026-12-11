@@ -1,4 +1,4 @@
-# ClassFlow demo static server (zero dependency, Windows PowerShell 5.1+)
+﻿# ClassFlow demo static server (zero dependency, Windows PowerShell 5.1+)
 # - Serves the repository root over http://127.0.0.1:<port>/
 # - Provides a tiny local write API so the page can save records without any
 #   directory picker:  GET /api/ping, POST /api/write, GET /api/read
@@ -168,7 +168,13 @@ while ($true) {
           if (-not $safe) { $failed += $prop.Name; continue }
           $dir = [System.IO.Path]::GetDirectoryName($safe)
           if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-          [System.IO.File]::WriteAllText($safe, [string]$prop.Value, $Utf8NoBom)
+          # { "__b64": "..." } 表示二进制（xlsx 等），否则按 UTF-8 文本写
+          if ($prop.Value -is [System.Management.Automation.PSCustomObject] -and $prop.Value.PSObject.Properties.Name -contains "__b64") {
+            $bytes = [System.Convert]::FromBase64String([string]$prop.Value.__b64)
+            [System.IO.File]::WriteAllBytes($safe, $bytes)
+          } else {
+            [System.IO.File]::WriteAllText($safe, [string]$prop.Value, $Utf8NoBom)
+          }
           $count++
         }
         Send-Json -Stream $stream -Object @{ ok = $true; count = $count; failed = $failed; folder = $folder } -Status "200 OK"
