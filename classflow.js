@@ -2213,6 +2213,16 @@
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,
     buildArchiveFiles: buildArchiveFiles,
+    debugLive: function(){
+      return {
+        running: state.live.running,
+        fails: state.live.fails,
+        room: state.live.room,
+        lastDm: state.live.lastDm,
+        lastQ: state.live.lastQ,
+        seen: Object.keys(state.live.seenDm).length
+      };
+    },
     verifyTeacherCode: verifyTeacherCode,
     defaultTeacherCode: function(){ return DEFAULT_TEACHER_CODE; },
     takeFresh: takeFresh
