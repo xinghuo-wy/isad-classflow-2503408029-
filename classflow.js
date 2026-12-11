@@ -30,6 +30,7 @@
   function ghApi(){ var c = repoCfg(); return "https://api.github.com/repos/" + c.owner + "/" + c.name; }
   var GH_BRANCH = "main";
   var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
+  var SUBMIT_KEY = "isad_classflow_submitted_v1";
   var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
   var STATUS_CODE = {"正常":"normal", "请假":"leave", "缺勤":"absent", "迟到":"late", "早退":"early", "其他":"other"};
   /* 学号规则：8–12 位纯数字（教务系统学号为 10 位，留出 8–12 的兼容区间） */
@@ -54,7 +55,7 @@
     xlsxPromise: null,
     githubToken: "",
     live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
-      running:false, room:"", fails:0, seenDm:{}, seenQ:{}}
+      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}}
   };
 
   function cloud(){ return window.ClassFlowCloud || null; }
@@ -1504,7 +1505,7 @@
 
       var body =
         '<div class="cf-stats-line"><b>#' + esc(qid) + " " + esc(stem) + "</b>" +
-        "<span>有效作答 " + s.total + " 份" + (s.dup ? " · 重复提交 " + s.dup + " 人次（按末次计票）" : "") +
+        "<span>有效作答 " + s.total + " 份" + (s.dup ? " · 重复提交 " + s.dup + " 人次" : "") +
         (s.invalid ? " · 无效选项 " + s.invalid + " 条" : "") + "</span></div>";
 
       if(!s.total){
@@ -1524,8 +1525,7 @@
       if(s.details.length){
         body += '<div class="cf-live-list">' + s.details.slice().reverse().map(function(d){
           return '<div class="cf-dm-row"><span class="cf-dm-nick">' + esc(d.name) + "</span>" +
-            '<span class="cf-dm-text">' + "ABCD".charAt(d.choice) + (s.answerIndex === null ? "" : (d.right ? " ✓" : " ✗")) +
-            (d.attempts > 1 ? ' <em class="cf-dup-tag">提交 ' + d.attempts + " 次，按末次计</em>" : "") + "</span></div>";
+            '<span class="cf-dm-text">' + "ABCD".charAt(d.choice) + (s.answerIndex === null ? "" : (d.right ? " ✓" : " ✗")) + "</span></div>";
         }).join("") + "</div>";
       }
 
@@ -1569,26 +1569,55 @@
     var text = f.value.trim();
     cloud().sendDanmaku(text).then(function(){ f.value = ""; shoot(text); f.focus(); }).catch(function(err){ toast(err.message, "warn"); });
   }
+  /* 学生端：一题一次作答。已答记录存本机，刷新页面后仍保持不可重复作答；
+     统计侧仍按昵称去重作为兜底（跨设备重复提交无法仅靠前端拦截）。 */
+  function loadSubmitted(){
+    try {
+      var raw = localStorage.getItem(SUBMIT_KEY);
+      var o = raw ? JSON.parse(raw) : null;
+      return o && typeof o === "object" ? o : {};
+    } catch(e){ return {}; }
+  }
+  function saveSubmitted(){
+    try { localStorage.setItem(SUBMIT_KEY, JSON.stringify(state.live.submitted)); } catch(e){}
+  }
+  function submitKeyOf(qid, room){
+    var r = room || (liveIdentity() || {}).room || "ISAD";
+    return r + "#" + qid;
+  }
   function showIncomingQuestion(q){
     var box = byId("cfLiveQuestion");
     if(!box) return;
     if(state.live.currentQ === q.id) return;
     state.live.currentQ = q.id;
     var opts = parseOptions(q.options);
+    var key = submitKeyOf(q.id, (liveIdentity() || {}).room);
+    var picked = state.live.submitted[key];
+    var answered = picked !== undefined;
     box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + esc(q.stem) + "</div>" +
       opts.map(function(o, i){
-        return '<button type="button" class="cf-q-opt" data-answer="' + q.id + ":" + i + '">' + "ABCD"[i] + ". " + esc(o) + "</button>";
-      }).join("");
+        var cls = "cf-q-opt" + (answered && picked === i ? " picked" : "");
+        return '<button type="button" class="' + cls + '" data-answer="' + q.id + ":" + i + '"' +
+          (answered ? " disabled" : "") + ">" + "ABCD"[i] + ". " + esc(o) + "</button>";
+      }).join("") +
+      (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + "ABCD".charAt(picked) + "），不可重复作答。</p>" : "");
     var mb = state.modal && state.modal.querySelector(".cf-modal-body");
     if(!mb) return;
     mb.onclick = function(e){
       var b = e.target.closest ? e.target.closest("[data-answer]") : null;
-      if(!b) return;
+      if(!b || b.disabled) return;
       var parts = b.getAttribute("data-answer").split(":");
+      var k = submitKeyOf(parts[0], (liveIdentity() || {}).room);
+      if(state.live.submitted[k] !== undefined){
+        toast("本题已提交，不能重复作答", "warn");
+        return;
+      }
       cloud().submitAnswer(parts[0], parts[1]).then(function(){
-        toast("已提交答案 " + "ABCD"[parseInt(parts[1], 10)]);
-        Array.prototype.forEach.call(box.querySelectorAll(".cf-q-opt"), function(x){ x.classList.remove("picked"); });
-        b.classList.add("picked");
+        state.live.submitted[k] = parseInt(parts[1], 10);
+        saveSubmitted();
+        toast("已提交答案 " + "ABCD"[parseInt(parts[1], 10)] + "，本题不可重复作答");
+        state.live.currentQ = null;
+        showIncomingQuestion(q);
       }).catch(function(err){ toast(err.message, "warn"); });
     };
   }
@@ -1832,6 +1861,7 @@
     var local = loadLocal();
     if(local) state.roster = local;
     else loadFromRepo(true).catch(function(){});
+    state.live.submitted = loadSubmitted();
     initDock();
     if(cloud() && cloud().getIdentity()){
       cloud().ready().then(startLiveSync).catch(function(){});

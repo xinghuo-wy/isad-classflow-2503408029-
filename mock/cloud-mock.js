@@ -56,15 +56,23 @@
   }
   save();
 
+  function defaultIdentity(){
+    return {role: "teacher", room: "ISAD", nickname: "丁老师（演示）"};
+  }
   function identity(){
     try {
       var raw = localStorage.getItem(ID_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch(e){ return null; }
+      var obj = raw ? JSON.parse(raw) : null;
+      if(obj && obj.role && obj.nickname) return obj;
+    } catch(e){}
+    /* 懒注入：本地验证页默认以教师身份进入，除非显式「切换身份」清空 */
+    var seeded = defaultIdentity();
+    try { localStorage.setItem(ID_KEY, JSON.stringify(seeded)); } catch(e){}
+    return seeded;
   }
   if(!identity()){
     try {
-      localStorage.setItem(ID_KEY, JSON.stringify({role: "teacher", room: "ISAD", nickname: "丁老师（演示）"}));
+      localStorage.setItem(ID_KEY, JSON.stringify(defaultIdentity()));
     } catch(e){}
   }
 
