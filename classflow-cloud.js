@@ -174,6 +174,25 @@
     }).then(unwrap);
   }
 
+  /* 教师专用：读取正确答案。
+     学生端对 answer_index 为列级 REVOKE（云端返回 42501），因此答案只能由教师端取；
+     注意：此处的前端角色判断只是体验层区分，不构成鉴权，真正的隔离由云端列级权限保证。 */
+  function fetchQuestionKey(questionId){
+    if(!state.identity || state.identity.role !== "teacher"){
+      return Promise.reject(new Error("仅教师可读取正确答案"));
+    }
+    var qid = parseInt(questionId, 10);
+    if(!qid) return Promise.reject(new Error("题目编号无效"));
+    return ensureClient().then(function(c){
+      return c.database.from("cf_questions")
+        .select("id, answer_index, explanation")
+        .eq("id", qid)
+        .limit(1);
+    }).then(unwrap).then(function(rows){
+      return (rows && rows[0]) || null;
+    });
+  }
+
   /* ---------------- 轮询调度 ---------------- */
   function poll(task, ms){
     var timer = null, stopped = false;

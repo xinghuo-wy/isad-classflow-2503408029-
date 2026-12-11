@@ -1,0 +1,202 @@
+/* ===========================================================
+   ClassFlow Cloud · 本地 mock（仅用于开发与考试环境验证）
+   用途：考试期间禁止写入云端生产数据，本题对云端相关改动的验证一律走本 mock。
+   约束：接口签名、返回结构、错误语义与 classflow-cloud.js 保持一致，
+         便于在不改业务代码的前提下替换实现。
+   启用：在页面中先加载本文件，再加载 classflow.js（见 mock/lab.html）。
+   =========================================================== */
+(function(){
+  "use strict";
+
+  var DB_KEY = "cf_mock_db_v1";
+  var ID_KEY = "cf_mock_identity_v1";
+  var LATENCY = 60;
+  var ctl = {failRate: 0, failNext: 0, calls: 0};
+
+  function nowIso(){ return new Date().toISOString(); }
+  function trim(v){ return String(v == null ? "" : v).trim(); }
+
+  function seed(){
+    var t = nowIso();
+    return {
+      seq: 100,
+      classroom: {room: "ISAD", date: "2026-12-11", teacher: "丁老师（演示）", status: "open"},
+      danmaku: [
+        {id: 1, room: "ISAD", content: "老师，这道题的 B 选项是不是有问题？", nickname: "李四", visible: true, created_at: t},
+        {id: 2, room: "ISAD", content: "同意楼上，题干里的“核心产出”指向不唯一", nickname: "王五", visible: true, created_at: t},
+        {id: 3, room: "ISAD", content: "这道题我选 B", nickname: "张三", visible: true, created_at: t}
+      ],
+      questions: [
+        {id: 1, room: "ISAD", stem: "需求分析阶段的核心产出是什么？",
+          options: JSON.stringify(["需求规格说明书", "项目计划", "测试报告", "用户手册"]),
+          answer_index: 0, explanation: "第 3 章：需求规格说明书是需求分析的正式交付物。",
+          published: true, created_at: t}
+      ],
+      /* 7 条作答、6 个不同昵称：张三提交两次（末次选 B），用于验证去重与正确率 */
+      answers: [
+        {id: 11, question_id: 1, room: "ISAD", display_name: "张三", choice: 0, created_at: t},
+        {id: 12, question_id: 1, room: "ISAD", display_name: "李四", choice: 1, created_at: t},
+        {id: 13, question_id: 1, room: "ISAD", display_name: "王五", choice: 0, created_at: t},
+        {id: 14, question_id: 1, room: "ISAD", display_name: "赵六", choice: 0, created_at: t},
+        {id: 15, question_id: 1, room: "ISAD", display_name: "钱七", choice: 2, created_at: t},
+        {id: 16, question_id: 1, room: "ISAD", display_name: "孙八", choice: 0, created_at: t},
+        {id: 17, question_id: 1, room: "ISAD", display_name: "张三", choice: 1, created_at: t}
+      ]
+    };
+  }
+  function load(){
+    try {
+      var raw = localStorage.getItem(DB_KEY);
+      return raw ? JSON.parse(raw) : seed();
+    } catch(e){ return seed(); }
+  }
+  var db = load();
+  function save(){
+    try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch(e){}
+  }
+  save();
+
+  function identity(){
+    try {
+      var raw = localStorage.getItem(ID_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch(e){ return null; }
+  }
+  if(!identity()){
+    try {
+      localStorage.setItem(ID_KEY, JSON.stringify({role: "teacher", room: "ISAD", nickname: "丁老师（演示）"}));
+    } catch(e){}
+  }
+
+  function bad(){
+    if(ctl.failNext > 0){ ctl.failNext--; return true; }
+    if(ctl.failRate > 0 && Math.random() < ctl.failRate) return true;
+    return false;
+  }
+  function resp(value){
+    ctl.calls++;
+    return new Promise(function(resolve, reject){
+      setTimeout(function(){
+        if(bad()) reject(new Error("mock：模拟网络失败（可重试）"));
+        else resolve(value);
+      }, LATENCY);
+    });
+  }
+  function room(){ return (identity() || {}).room || "ISAD"; }
+
+  function sendDanmaku(text){
+    var id = identity();
+    if(!id) return Promise.reject(new Error("请先进入课堂"));
+    var content = trim(text).slice(0, 200);
+    if(!content) return Promise.reject(new Error("弹幕内容不能为空"));
+    var row = {id: ++db.seq, room: id.room, content: content, nickname: id.nickname, visible: true, created_at: nowIso()};
+    db.danmaku.push(row); save();
+    return resp([{id: row.id, content: row.content, nickname: row.nickname, created_at: row.created_at}]);
+  }
+  function fetchDanmaku(sinceId, limit){
+    var n = parseInt(sinceId, 10) || 0;
+    var lim = Math.min(parseInt(limit, 10) || 50, 100);
+    return resp(db.danmaku.filter(function(d){ return d.room === room() && d.id > n; })
+      .sort(function(a, b){ return a.id - b.id; }).slice(0, lim));
+  }
+  function hideDanmaku(id){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可隐藏弹幕"));
+    db.danmaku.forEach(function(d){ if(String(d.id) === String(id)) d.visible = false; });
+    save();
+    return resp([{id: parseInt(id, 10), visible: false}]);
+  }
+  function publishQuestion(q){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可发布题目"));
+    var stem = trim(q && q.stem).slice(0, 500);
+    if(!stem) return Promise.reject(new Error("题干不能为空"));
+    var row = {
+      id: ++db.seq, room: room(), stem: stem,
+      options: JSON.stringify((q.options || []).map(function(o){ return trim(o).slice(0, 120); }).filter(Boolean)),
+      answer_index: parseInt(q.answer_index, 10) >= 0 ? parseInt(q.answer_index, 10) : 0,
+      explanation: trim(q.explanation || "").slice(0, 500),
+      published: true, created_at: nowIso()
+    };
+    db.questions.push(row); save();
+    return resp([{id: row.id, stem: row.stem, options: row.options, published: row.published, created_at: row.created_at}]);
+  }
+  function fetchQuestions(sinceId){
+    var n = parseInt(sinceId, 10) || 0;
+    return resp(db.questions.filter(function(q){ return q.room === room() && q.published && q.id > n; })
+      .sort(function(a, b){ return a.id - b.id; })
+      .map(function(q){
+        return {id: q.id, room: q.room, stem: q.stem, options: q.options, published: q.published, created_at: q.created_at};
+      }));
+  }
+  function withdrawQuestion(id){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可撤回题目"));
+    db.questions.forEach(function(q){ if(String(q.id) === String(id)) q.published = false; });
+    save();
+    return resp([{id: parseInt(id, 10), published: false}]);
+  }
+  function submitAnswer(questionId, choice){
+    if(!identity()) return Promise.reject(new Error("请先进入课堂"));
+    var qid = parseInt(questionId, 10);
+    var idx = parseInt(choice, 10);
+    if(!qid || idx < 0) return Promise.reject(new Error("作答无效"));
+    var row = {id: ++db.seq, question_id: qid, room: room(), display_name: identity().nickname, choice: idx, created_at: nowIso()};
+    db.answers.push(row); save();
+    return resp([{id: row.id, question_id: qid, choice: idx, created_at: row.created_at}]);
+  }
+  function fetchAnswers(questionId){
+    return resp(db.answers.filter(function(a){
+      return a.room === room() && a.question_id === parseInt(questionId, 10);
+    }).sort(function(a, b){ return a.id - b.id; })
+      .map(function(a){
+        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, created_at: a.created_at};
+      }));
+  }
+  /* 教师专用取答案：学生身份调用会拒绝，模拟云端列级权限 42501 */
+  function fetchQuestionKey(questionId){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可读取正确答案"));
+    var q = db.questions.filter(function(x){ return String(x.id) === String(questionId); })[0];
+    if(!q) return Promise.reject(new Error("题目不存在"));
+    return resp({id: q.id, answer_index: q.answer_index, explanation: q.explanation || ""});
+  }
+  function poll(task, ms){
+    var timer = null, stopped = false;
+    function run(){
+      if(stopped) return;
+      Promise.resolve().then(task).catch(function(){});
+    }
+    run();
+    timer = setInterval(run, ms || 2000);
+    return function(){ stopped = true; clearInterval(timer); };
+  }
+
+  window.ClassFlowCloud = {
+    config: {defaultRoom: "ISAD", teacherCode: "mock-teacher-2026", pollMs: 2000, mock: true},
+    ready: function(){ return Promise.resolve(true); },
+    getIdentity: function(){ return identity(); },
+    setIdentity: function(role, r, nickname){
+      var id = {role: role, room: trim(r) || "ISAD", nickname: trim(nickname) || "同学"};
+      try { localStorage.setItem(ID_KEY, JSON.stringify(id)); } catch(e){}
+      return id;
+    },
+    clearIdentity: function(){ try { localStorage.removeItem(ID_KEY); } catch(e){} },
+    checkTeacherCode: function(code){ return trim(code) === "mock-teacher-2026"; },
+    sendDanmaku: sendDanmaku,
+    fetchDanmaku: fetchDanmaku,
+    hideDanmaku: hideDanmaku,
+    publishQuestion: publishQuestion,
+    fetchQuestions: fetchQuestions,
+    withdrawQuestion: withdrawQuestion,
+    submitAnswer: submitAnswer,
+    fetchAnswers: fetchAnswers,
+    fetchQuestionKey: fetchQuestionKey,
+    poll: poll
+  };
+
+  /* 故障注入与重置，供 A2 可靠性与测试用例使用 */
+  window.CFMock = {
+    reset: function(){ db = seed(); ctl.failRate = 0; ctl.failNext = 0; ctl.calls = 0; save(); },
+    setFailRate: function(p){ ctl.failRate = Math.max(0, Math.min(1, Number(p) || 0)); },
+    failNext: function(n){ ctl.failNext = Math.max(0, parseInt(n, 10) || 0); },
+    stats: function(){ return {calls: ctl.calls, failRate: ctl.failRate, failNext: ctl.failNext}; },
+    db: function(){ return db; }
+  };
+})();
