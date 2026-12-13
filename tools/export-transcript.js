@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * 导出 AI 会话中的「用户提问时间线」作为 D8 附件。
+ * 导出 AI 会话中的「用户提问原始稿」作为 D8 附件的对照底稿。
+ * 注意：交付用的定稿是 `会话提问时间线.md`，它由本人删改并润色；
+ * 本脚本只生成未润色的原始稿 `会话提问时间线-原始导出.md`，不会覆盖定稿。
  *
  * 只提取 role=user 且 type=message 的 input_text，剥掉 system-reminder /
  * user-context 等注入块，保留 <user_query> 内的原始提问。
@@ -110,6 +112,7 @@ dedup.forEach((it, i) => {
 });
 
 const md = head.concat(body).join('\n');
-const outFile = path.join(outDir, '会话提问时间线.md');
+const outFile = path.join(outDir, '会话提问时间线-原始导出.md');
 fs.writeFileSync(outFile, md, 'utf8');
 console.log(`已导出 ${dedup.length} 条提问 → ${outFile}`);
+console.log('提示：这是未润色的原始稿；交付定稿为 会话提问时间线.md（人工删改润色版），请勿覆盖。');
