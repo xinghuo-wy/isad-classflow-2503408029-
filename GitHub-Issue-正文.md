@@ -15,7 +15,7 @@
 ## 交付概要
 
 - 学号 / 姓名：2503408029 / 王宇
-- 仓库：https://github.com/xinghuo-wy/ISAD-classflow-2503408029
+- 仓库：https://github.com/xinghuo-wy/isad-classflow-2503408029-
 - 选题：方案甲（A1 名单导入校验 + A4 答题统计口径为计分项，A2 同步重试为第三项）
 - 主线：课堂数据仓（JSONL 追加式归档 + 幂等键 + 学号打码）
 
@@ -49,7 +49,7 @@
 
 - 未在任何提交物、截图或 Issue 中出现 PAT / 云端密钥；上传面板不回填令牌。
 - 未对线上云端生产数据执行写入或删除，云端相关验证均在 `mock/` 内完成。
-- 未推送到教师仓库；本地 `upstream` 的 push 地址已置为 `DISABLED_NO_PUSH`。
+- 已推送到本人自建仓库（`origin`，公开可匿名访问，`origin/main` 与本地一致）；**未**推送到教师仓库，本地 `upstream` 的 push 地址已置为 `DISABLED_NO_PUSH`。
 
 ## 尚待现场完成
 

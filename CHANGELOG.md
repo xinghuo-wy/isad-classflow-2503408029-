@@ -291,6 +291,18 @@
 - **验证**：`grep -c "^## [0-9]" 会话提问时间线.md` → 29；文件内无「说明」「导出时间」「```text」；`grep -rn "47 条"` 全仓 0 命中；`node --check` 四文件通过；`node tools/run-tests.js` 151 项、失败 0。
 - **结果**：附件读起来是一份干净的提问记录，不再是带说明的导出物；文档各处的条数口径统一为 29。
 
+## 31. 本次提交 chore(repo): 剥离课程作业目录并推送到自建仓库
+
+- **改动文件**：`.git` 历史（`2026作业空间/` 全量剥离）、`00-交付清单.md`（第 6 项完结）、`07-部署交付.md`（交付仓库地址、两条克隆排错）、`GitHub-Issue-正文.md`（仓库链接与实际推送状态）、`CHANGELOG.md`。
+- **为什么改**：推到自建仓库时连续失败——`fatal: could not fetch 2d6c47d... from promisor remote`。查明缺失的 22 个对象**全部是 `2026作业空间/` 下的同学作业 PDF**（约 25 MB，含真实学号与姓名）。本机是部分克隆，这部分从未落地；Git 打包时回源补取，网络一断就失败。同时这 22 份他人作业不应进入公开仓库。
+- **关键实现**：
+  - 用 `git filter-branch --index-filter 'git rm -r --cached --sparse --ignore-unmatch ":/2026*"' --prune-empty -- main` 重写全部 44 个提交。前三次尝试均报 `Ref 'refs/heads/main' is unchanged`，根因是**仓库启用了 sparse-checkout**：被排除的路径带 `skip-worktree` 标记，`git rm --cached` 会静默跳过；加 `--sparse` 后才真正删除（临时索引实测 1310 → 1281）。
+  - `:/2026*` 用 top pathspec magic 从仓库根匹配——`--index-filter` 在 `.git-rewrite/t` 子目录下执行，相对路径匹配不到根。
+  - 剥离后 `git for-each-ref refs/original` 删除备份、`git branch -D backup-main backup-main2`、`reflog expire --expire=now --all`、`gc --prune=now`。
+  - 配 `origin`（`https://github.com/xinghuo-wy/isad-classflow-2503408029-.git`）并 `push -u origin main`，耗时 7 min 55 s。
+- **验证**：剥离后 `git ls-tree -r main | grep -c 2026作业空间` → 0；`git rev-list --objects main --missing=print` → 0；提交数 44 不变；`node --check` 三文件通过；`node tools/run-tests.js` 151 项、失败 0；`git rev-parse main origin/main` 两者同为 `1a25055`；GitHub API `private:false`、`default_branch:main`、重新拉取的根目录含 8 份交付物与 10 张截图、无 `2026作业空间`。
+- **结果**：公开仓库可匿名访问，判卷人 `git clone` 即可完整复现；本机 `.git` 保留 152 MB（主要是教材图片与媒体资源，与作业目录无关）；他人作业与学号未外泄。
+
 ---
 
 ## 附：一键回归
