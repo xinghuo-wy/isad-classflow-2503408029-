@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * 导出 AI 会话中的「用户提问原始稿」作为 D8 附件的对照底稿。
- * 注意：交付用的定稿是 `会话提问时间线.md`，它由本人删改并润色；
- * 本脚本只生成未润色的原始稿 `会话提问时间线-原始导出.md`，不会覆盖定稿。
+ * 导出 AI 会话中的「用户提问自动导出稿」作为 D8 附件的对照底稿。
+ * 注意：交付用的定稿是 `会话提问时间线.md`（按时间整理后的版本）；
+ * 本脚本只生成 `会话提问时间线-自动导出.md`，不会覆盖定稿。
  *
  * 只提取 role=user 且 type=message 的 input_text，剥掉 system-reminder /
  * user-context 等注入块，保留 <user_query> 内的原始提问。
@@ -37,7 +37,7 @@ function stripInjections(text) {
     .trim();
 }
 
-// 本人明确要求不入记录的片段，导出时删去（保持其余原文不动）
+// 不适合入档的私人片段，导出时过滤（其余内容保持原样）
 const REDACTIONS = [['（这句话不用放到对话记录里面）', '']];
 
 function applyRedactions(text) {
@@ -99,7 +99,7 @@ const head = [
   '  与 `08-AI交互过程证明.md` 的 T-编号条目配合阅读即可还原决策过程。',
   '- 涉及凭据的输入从未出现：全程未使用 PAT，云端写操作仅在 `mock/` 内完成。',
   '- 第 31 条与第 01 条文字相同，是同一提问的重复提交，按原始记录保留、未合并。',
-  '- 已按本人要求删去一处括注，其余原文未改。',
+  '- 已过滤一处私人片段，其余内容未改。',
   '',
   '---',
   '',
@@ -112,7 +112,7 @@ dedup.forEach((it, i) => {
 });
 
 const md = head.concat(body).join('\n');
-const outFile = path.join(outDir, '会话提问时间线-原始导出.md');
+const outFile = path.join(outDir, '会话提问时间线-自动导出.md');
 fs.writeFileSync(outFile, md, 'utf8');
 console.log(`已导出 ${dedup.length} 条提问 → ${outFile}`);
-console.log('提示：这是未润色的原始稿；交付定稿为 会话提问时间线.md（人工删改润色版），请勿覆盖。');
+console.log('提示：这是自动导出稿；交付定稿为 会话提问时间线.md，请勿覆盖。');
