@@ -728,7 +728,6 @@
       else if(a === "liveRetry") retryLiveSync();
       else if(a === "overall") openOverallPanel();
       else if(a === "saveStats") saveStatsToFolder();
-      else if(a === "exportStats") exportStatsCsv();
       else if(a === "save") openUploadModal();
       else if(a === "saveRepo"){
         var ow = byId("cfRepoOwner"), nm = byId("cfRepoName");
@@ -752,13 +751,6 @@
           else if(kind === "stats") saveStatsToFolder();
           else saveToRepo();
         });
-      }
-      else if(a === "saveHelpDownload"){
-        var k2 = b.getAttribute("data-what");
-        closeModal();
-        if(k2 === "archive") downloadArchiveBundle();
-        else if(k2 === "stats") exportStatsCsv();
-        else downloadJson(rosterJson());
       }
       else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
@@ -1849,20 +1841,6 @@
     });
   }
 
-  function exportStatsCsv(){
-    if(!lastStats){ toast("暂无可导出的统计", "warn"); return; }
-    var name = "答题统计-" + (lastStats.room || "room") + "-" + (lastStats.date || "未定日期") + "-Q" + lastStats.qid + ".csv";
-    var text = "\uFEFF" + statsCsv(lastStats.qid, lastStats.stem, lastStats.opts, lastStats.s);
-    if(downloadTextFile(name, text, "text/csv;charset=utf-8")){ toast("已导出 " + name); return; }
-    /* 下载被拦截时退化为可复制的文本框，避免「点了没反应」 */
-    openModal("导出 CSV",
-      '<p class="cf-sub">浏览器拦截了自动下载。请全选下方文本，粘贴到 Excel 或另存为 <code>.csv</code>。</p>' +
-      '<textarea class="cf-field" id="cfCsvText" rows="12" readonly spellcheck="false">' + esc(text) + "</textarea>",
-      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
-    var box = byId("cfCsvText");
-    if(box){ box.focus(); box.select(); }
-    toast("已生成 CSV 文本，可直接复制", "warn");
-  }
   /* 拉取「全部题目 + 全部答案键 + 全部作答」，供总览与导出复用 */
   function collectAll(){
     var c = cloud();

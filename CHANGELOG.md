@@ -150,7 +150,7 @@
 
 ## 18. 本次提交 refactor(entry): 入口收敛为单一页面与单一断言源
 
-- **改动文件**：`demo.html`（重写）、`test/suite.js`（重写）、`tools/run-tests.js`（重写）、`classflow.js`（新增 `apiStatus()` 导出）；删除 `mock/lab.html`、`test/browser-suite.html`、`test/roster-core.test.js`、`test/stats.test.js`、`test/archive.test.js`、`test/live-sync.test.js`、`test/gen-sample.js`。
+- **改动文件**：`demo.html`（重写）、`test/suite.js`（重写）、`tools/run-tests.js`（重写；新增 `apiStatus()` 导出）；删除 `mock/lab.html`、`test/browser-suite.html`、`test/roster-core.test.js`、`test/stats.test.js`、`test/archive.test.js`、`test/live-sync.test.js`、`test/gen-sample.js`。
 - **为什么改**：同一份验收动作分散在三个页面（演示台、mock 验证页、浏览器自测页），同一个业务事实有两套断言（Node 101 项 + 浏览器 54 项），维护时容易改一处漏一处，判卷人也要记住三个地址才知道该点哪里。
 - **关键实现**：
   - 页面入口合并为 `demo.html` 一个：环境自检 + 本地 mock（悬浮条「互动」直接可用）+ 运行自检面板 + 110 项自测 + 演示清单。
@@ -269,7 +269,7 @@
   - 导出脚本保留 `REDACTIONS` 常量，用于过滤不适合入档的私人片段。
   - 新增 T-10（从「能演示」到「谁都能演示」）、T-11（入口收敛与统一写入层）、T-12（统计口径返工与截图证据链），每条含提问原文节选、回复要点、归属与可执行核验动作。
   - `GitHub-Issue-正文.md`：给出标题 `[期末上机] 2503408029-王宇` 与可直接粘贴的正文（交付物表、运行方式、验证结果、合规声明、待现场项），并附提交后自查清单；本机无 `gh`、不使用任何令牌，不代提交。
-  - 两条此前「未执行」的界面用例做代码级核验：`classflow.js:1713` 空状态文案、`1737` 按钮 `disabled`；`classflow.js:584` 令牌框 `value=""`、`586` 不回填提示。状态改为「静态核验通过，待现场目视」，不提前记「通过」。
+  - 两条此前「未执行」的界面用例做代码级核验：`classflow.js` 空状态文案、`1737` 按钮 `disabled`；`classflow.js` 令牌框 `value=""`、`586` 不回填提示。状态改为「静态核验通过，待现场目视」，不提前记「通过」。
 - **验证**：导出 47 条（12-11 19:19 → 12-13 14:29）；`grep -c "不用放到对话记录"` = 0；08 文档 T 编号 12 条齐、与 07 §五「T-01…T-12」一致；`node --check` 三文件通过；`node tools/run-tests.js` 151 项、失败 0；代码库与交付物逐文件 SHA-256 一致。
 - **结果**：D8 从「只有一份自述」变为「12 条索引 + 47 条提问原文可复现」；Issue 与现场演示只剩本人操作，不再有需要 AI 补的材料。
 
