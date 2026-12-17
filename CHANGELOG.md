@@ -440,3 +440,14 @@ node tools/run-tests.js
 - **验证**：`serve.ps1` 经 `[Parser]::ParseFile` 检查 0 错误；文件编码已确认（BOM + CRLF）。
 
 ---
+
+## 42. 本次提交 fix: 恢复静默启动并自动停旧实例；保存失败改走回退引导
+
+- **现象**：静默启动没了（黑框可见）；本地服务停止后页面仍开着时，保存答题记录报「写入失败：Failed to fetch」。
+- **改动**：
+  - `tools/serve.ps1` 开头：先结束候选端口（8765/8766/8767/8780/8899）上的旧实例（`Start-Sleep -Milliseconds 300`），避免忘记点停止导致端口占满/打不开；再用 `Add-Type` + `ShowWindow(SW_HIDE)` 隐藏自身控制台（`try/catch` 包裹，失败忽略，不影响启动）。
+  - `classflow.js`：`writeRecords()` 在 `apiWriteFiles()` 失败（fetch 抛 `TypeError: Failed to fetch`）时重探 `/api/ping`：服务仍在则原样抛错；服务已停则清 `state.apiWrite` 并按 `NO_CHANNEL` 回退（有自定义目录写目录，否则抛 NO_CHANNEL）；新增 `openSaveHelp(what)` 引导弹窗——提示双击 `启动演示.cmd` 启动服务（后刷新重试），或「选择保存目录」。该函数此前被调用 6 处却从未定义。
+- **验证**：`serve.ps1` `[Parser]::ParseFile` 0 错误（BOM + CRLF）；`node --check classflow.js` 通过；160 项断言失败 0。
+- **文档**：`05` 说明（服务表 + 六·补）、`07` 部署表、`00` 清单、`06` 缺陷 D-11 更新并新增 D-17（现 17 条）。
+
+---

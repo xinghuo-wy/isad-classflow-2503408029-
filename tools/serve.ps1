@@ -6,6 +6,27 @@
 
 $ErrorActionPreference = "Stop"
 
+# Stop a previous hidden instance on the candidate ports (avoids stale server / port drift).
+$cfPorts = 8765, 8766, 8767, 8780, 8899
+try {
+  Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+    Where-Object { $cfPorts -contains $_.LocalPort } |
+    Select-Object -ExpandProperty OwningProcess -Unique |
+    ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 300
+} catch { }
+
+# Hide this console window (best effort; any failure is ignored).
+try {
+  Add-Type -Namespace CFNative -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+'@ -ErrorAction Stop
+  $cfHwnd = [CFNative.Win]::GetConsoleWindow()
+  if ($cfHwnd -ne [IntPtr]::Zero) { [CFNative.Win]::ShowWindow($cfHwnd, 0) | Out-Null }
+} catch { }
+
+
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 if (-not (Test-Path (Join-Path $Root "demo.html"))) {
   Write-Host "ERROR: demo.html not found under $Root" -ForegroundColor Red

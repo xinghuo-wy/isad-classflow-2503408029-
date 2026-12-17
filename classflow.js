@@ -458,21 +458,44 @@
     });
   }
   function writeRecords(folder, files){
-    if(state.recordRoot){
+    function writeToRoot(){
       var prefixed = {};
       Object.keys(files).forEach(function(k){ prefixed[folder + "/" + k] = files[k]; });
       return writeFilesUnder(state.recordRoot, prefixed).then(function(){
         return {count: Object.keys(files).length, target: (state.recordRoot.name || "所选目录") + "/" + folder};
       });
     }
+    if(state.recordRoot) return writeToRoot();
     if(state.apiWrite === true){
       return apiWriteFiles(folder, files).then(function(res){
         return {count: res.count, target: folder};
+      }).catch(function(err){
+        /* 本地服务可能已停止（页面还开着）：重探一次；不可用则清标记并按无通道处理 */
+        return probeApi().then(function(ok){
+          if(ok) throw err;
+          if(state.recordRoot) return writeToRoot();
+          var e = new Error("NO_CHANNEL"); e.code = "NO_CHANNEL"; throw e;
+        });
       });
     }
     var err = new Error("NO_CHANNEL");
     err.code = "NO_CHANNEL";
     return Promise.reject(err);
+  }
+
+  /* 无本地写服务且未选目录时的引导弹窗：启动服务 / 手动选目录 */
+  function openSaveHelp(what){
+    var body =
+      '<p class="cf-sub">未能写入「' + esc(what) + '」：本地写服务不可用（本地服务未启动、已停止，或页面是以 file:// 直接打开的）。</p>' +
+      '<p class="cf-sub">解决方式任选其一：</p>' +
+      '<ol class="cf-sub" style="margin:4px 0 0 18px;line-height:1.8">' +
+        '<li>双击项目根目录的 <code>启动演示.cmd</code> 启动本地服务，刷新页面后重试；</li>' +
+        '<li>点击下方「选择保存目录」指定一个本机文件夹，选好后重新点一次保存。</li>' +
+      '</ol>';
+    var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="recordRoot">选择保存目录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("保存失败：本地服务不可用", body, foot);
   }
 
   function saveToRepo(){
