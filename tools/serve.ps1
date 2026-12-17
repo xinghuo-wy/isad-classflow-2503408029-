@@ -6,6 +6,17 @@
 
 $ErrorActionPreference = "Stop"
 
+# Hide this console window as soon as the server starts, so the launcher leaves
+# no black window on screen (double-click -> browser opens, console disappears).
+try {
+  Add-Type -Namespace CFNative -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+'@ -ErrorAction Stop
+  $cfHwnd = [CFNative.Win]::GetConsoleWindow()
+  if ($cfHwnd -ne [IntPtr]::Zero) { [CFNative.Win]::ShowWindow($cfHwnd, 0) | Out-Null }
+} catch { }
+
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 if (-not (Test-Path (Join-Path $Root "demo.html"))) {
   Write-Host "ERROR: demo.html not found under $Root" -ForegroundColor Red

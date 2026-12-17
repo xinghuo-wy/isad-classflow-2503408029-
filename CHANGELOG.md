@@ -380,3 +380,13 @@ node tools/run-tests.js
 - **结果**：图片题可正常保存；弹幕不再重复；出题覆盖三种题型与三种来源。
 
 ---
+
+## 36. 本次提交 fix: 服务启动后隐藏自身控制台，实现真正静默
+
+- **现象**：双击 `启动演示.cmd` 后仍能看到黑色控制台窗口（`start` 新建的 PowerShell 控制台，仅靠 `-WindowStyle Hidden` 不能稳定隐藏）。
+- **修复**：`tools/serve.ps1` 开头用 `Add-Type` 声明 `user32 ShowWindow` 与 `kernel32 GetConsoleWindow`，拿到自身控制台句柄后调用 `ShowWindow(hwnd, 0)` 隐藏窗口；启动脚本的命令加 `/min`。
+- **改动文件**：`tools/serve.ps1`、`启动演示.cmd`、`05-实施成果/说明.md`、`06-测试报告.md`、`07-部署交付.md`、`00-交付清单.md`。
+- **验证**：`[System.Management.Automation.Language.Parser]::ParseFile('tools/serve.ps1')` 语法错误 0。
+- **说明**：Windows 下双击 `.cmd` 时系统会瞬间创建控制台，无法完全为零帧；现在该窗口在脚本启动后立刻被隐藏，屏幕上不再停留黑框。
+
+---
