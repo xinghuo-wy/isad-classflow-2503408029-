@@ -411,3 +411,12 @@ node tools/run-tests.js
 - **验证**：`node --check` 通过；160 项断言失败 0。
 
 ---
+
+## 39. 本次提交 feat: 主观题作答与统计、题型备注修正
+
+- **改动**：`classflow.js`（`statsOf` 主观分支、`overallOf` `objAnswered`、`showStats` 主观题文本列表、`showIncomingQuestion` 文本作答区、归档与 xlsx 主观列、`normalizeImportedQ`/`parseQuestionsFile` 支持判断/主观、文件导入备注随题型）、`mock/cloud-mock.js` 与 `classflow-cloud.js`（`submitAnswer` 支持文本存 `text`）、`style.css`（答/评价样式）。
+- **问题 1**：判断题与主观题的「导入文件」备注仍显示选择题格式 —— `refreshQFormUI()` 按题型切换（选择：`题干|A|B|C|D|答案`；判断：`题干|对/错`；主观：只写题干）。
+- **问题 2**：主观题学生端没有答题区 —— 改为文本作答框 + 提交按钮，提交后不可修改；答案存 `text`（mock/cloud 均支持），教师端统计页列出每人文本、正确率显示「—」；总览 `objAnswered` 只以客观题分母计算正确率；导出 xlsx 明细列写作答内容；归档 `answers.jsonl` 含 `text`。
+- **验证**：`node --check` 通过；**171 项**断言失败 0（新增「主观题」模块 11 条）；Node 桩实跑 mock：主观题提交返回 `{choice:null,text:"…"}`，读取一致。
+
+---

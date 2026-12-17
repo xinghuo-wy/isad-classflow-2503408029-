@@ -154,12 +154,16 @@
   function submitAnswer(questionId, choice){
     if(!state.identity) return Promise.reject(new Error("请先进入课堂"));
     var qid = parseInt(questionId, 10);
-    var idx = parseInt(choice, 10);
-    if(!qid || idx < 0) return Promise.reject(new Error("作答无效"));
+    if(!qid) return Promise.reject(new Error("作答无效"));
+    var isText = typeof choice === "string";
+    var idx = isText ? null : parseInt(choice, 10);
+    if(!isText && !(idx >= 0 && idx < 4)) return Promise.reject(new Error("作答无效"));
+    var payload = {
+      question_id: qid, room: roomOf(), display_name: state.identity.nickname, choice: idx
+    };
+    if(isText) payload.text = trim(choice).slice(0, 1000); /* 主观题文本答案（云端表需含 text 列） */
     return ensureClient().then(function(c){
-      return c.database.from("cf_answers").insert({
-        question_id: qid, room: roomOf(), display_name: state.identity.nickname, choice: idx
-      }).select("id, question_id, choice, created_at");
+      return c.database.from("cf_answers").insert(payload).select("id, question_id, choice, created_at");
     }).then(unwrap);
   }
   function fetchAnswers(questionId){

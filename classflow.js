@@ -1359,17 +1359,34 @@
     if(!item || typeof item !== "object") return null;
     var stem = trim(item.stem || item.题干 || item.question || "");
     if(!stem) return null;
+    var typeL = trim(item.type || item.题型 || "");
     var opts = item.options || item.选项 || [];
     if(typeof opts === "string") opts = opts.split(/[|\n]/);
     if(!Array.isArray(opts)) opts = [];
     opts = opts.map(function(x){ return trim(x); }).filter(Boolean).slice(0, 4);
-    var ans = (item.answer_index !== undefined) ? item.answer_index : (item.answer !== undefined ? item.answer : 0);
-    if(typeof ans === "string"){
-      var a = ans.trim().toUpperCase();
-      ans = /^[A-D]$/.test(a) ? "ABCD".indexOf(a) : (parseInt(a, 10) - 1);
+    var rawAns = (item.answer_index !== undefined) ? item.answer_index : (item.answer !== undefined ? item.answer : undefined);
+    var aStr = String(rawAns == null ? "" : rawAns).trim();
+    var judgeAnsRe = /^(对|错|正确|错误|true|false|t|f|√|×)$/i;
+    var isJudge = (typeL === "judge" || typeL === "判断题" || typeL === "判断") ||
+      (opts.length === 0 && judgeAnsRe.test(aStr)) ||
+      (opts.length === 2 && opts[0] === "对" && opts[1] === "错");
+    var isSubjective = !isJudge && (typeL === "subjective" || typeL === "主观题" || typeL === "主观" || opts.length === 0);
+    var ans;
+    if(isJudge){
+      opts = ["对", "错"];
+      ans = /^(错|错误|false|f|×|1)$/i.test(aStr) ? 1 : 0;
+    } else if(isSubjective){
+      opts = [];
+      ans = -1;
+    } else {
+      ans = rawAns;
+      if(typeof ans === "string"){
+        var a2 = ans.trim().toUpperCase();
+        ans = /^[A-E]$/.test(a2) ? "ABCDE".indexOf(a2) : (parseInt(a2, 10) - 1);
+      }
+      ans = parseInt(ans, 10);
+      if(!(ans >= 0 && ans < 4)) ans = 0;
     }
-    ans = parseInt(ans, 10);
-    if(!(ans >= 0 && ans < 4)) ans = 0;
     if(typeof item.image === "string" && /^data:image\//.test(item.image)){
       stem = stem + "\n\n![题目图片](" + item.image + ")";
     }
@@ -1390,13 +1407,25 @@
       else if(line.indexOf("\t") > -1) cells = line.split("\t");
       else cells = line.split(",");
       cells = cells.map(function(c){ return c.trim().replace(/^"|"$/g, ""); });
-      if(cells.length < 3) return;
+      if(!cells.length) return;
       var head = cells[0];
       if(/^(题干|stem|题目)$/i.test(head)) return;
+      if(!head) return;
+      if(cells.length === 1){
+        out.push({stem: head, options: [], answer_index: -1});
+        return;
+      }
+      if(cells.length === 2){
+        var j = String(cells[1] || "").trim().toUpperCase();
+        if(/^(对|错|正确|错误|TRUE|FALSE|T|F|√|×)$/.test(j)){
+          out.push({stem: head, options: ["对", "错"], answer_index: /^(错|错误|FALSE|F|×)$/.test(j) ? 1 : 0});
+        }
+        return;
+      }
       var opts = cells.slice(1, -1).filter(Boolean);
-      if(!head || opts.length < 2) return;
+      if(opts.length < 2) return;
       var a = String(cells[cells.length - 1] || "").trim().toUpperCase();
-      var idx = /^[A-D]$/.test(a) ? "ABCD".indexOf(a) : (parseInt(a, 10) - 1);
+      var idx = /^[A-E]$/.test(a) ? "ABCDE".indexOf(a) : (parseInt(a, 10) - 1);
       if(!(idx >= 0 && idx < 4)) idx = 0;
       out.push({stem: head, options: opts.slice(0, 4), answer_index: idx});
     });
@@ -1422,7 +1451,12 @@
         }
         if(stem) stem.value = q.stem.replace(/\n\n!\[[^\]]*\]\(data:image\/[^)]+\)$/, "");
         if(opts) opts.value = q.options.join("\n");
-        if(ans) ans.value = String(q.answer_index);
+        if(ans) ans.value = String(Math.max(0, q.answer_index));
+        var f2 = qFormState();
+        if(!q.options || !q.options.length){ f2.type = "subjective"; f2.judge = null; f2.pickOpts = []; f2.pickAns = null; }
+        else if(q.options.length === 2 && q.options[0] === "对" && q.options[1] === "错"){ f2.type = "judge"; f2.judge = q.answer_index >= 0 ? q.answer_index : null; }
+        else { f2.type = "choice"; f2.pickOpts = []; f2.pickAns = null; }
+        refreshQFormUI();
         toast("已载入 1 道题，请核对后点「发布题目」");
         return;
       }
@@ -1485,6 +1519,14 @@
     if(stemLabel) stemLabel.textContent = h.stem;
     if(optsLabel) optsLabel.textContent = h.opts;
     if(stemEl2) stemEl2.setAttribute("placeholder", h.ph);
+    var fileHint = byId("cfQFileHint");
+    if(fileHint){
+      fileHint.textContent = f.type === "judge"
+        ? "JSON（[{stem, answer: \"对\"/\"错\"}]）或每行「题干|对/错」"
+        : (f.type === "subjective"
+          ? "JSON（[{stem}]）或每行只写题干"
+          : "JSON 或每行「题干|A|B|C|D|答案」");
+    }
   }
   function handleQFormClick(btn){
     var f = qFormState();
@@ -1608,7 +1650,7 @@
       '</div>' +
       '<div id="cfQStemWrap"><label class="cf-field"><span id="cfQStemLabel">题干</span><textarea id="cfQStem" rows="2" maxlength="4000" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label></div>' +
       '<div id="cfQImgWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择图片<input type="file" id="cfQImg" accept="image/*" hidden></label><span class="cf-sub">只需图片时题干可留空，发布后学生端显示图片</span></div>' +
-      '<div id="cfQFileWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择题目文件<input type="file" id="cfQFile" accept=".json,.csv,.txt,.md" hidden></label><span class="cf-sub">JSON 或每行「题干|A|B|C|D|答案」</span></div>' +
+      '<div id="cfQFileWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择题目文件<input type="file" id="cfQFile" accept=".json,.csv,.txt,.md" hidden></label><span class="cf-sub" id="cfQFileHint">JSON 或每行「题干|A|B|C|D|答案」</span></div>' +
       '<div id="cfQImgPrev"></div>' +
       '<div id="cfQOptsWrap">' +
         '<label class="cf-field"><span id="cfQOptsLabel">选项（每行一个，A–E；可留空，发布时点选）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
@@ -1666,6 +1708,23 @@
      口径：同一昵称对同一题多次提交，按「末次提交」计 1 份，并如实给出重复人次。 */
   function statsOf(rows, answerIndex){
     var list = (rows || []).slice().sort(function(a, b){ return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0); });
+    /* 主观题（answerIndex = -1）：按昵称末次取文本答案，不判对错 */
+    if(answerIndex === -1 || answerIndex === "subjective"){
+      var sMap = {}, sOrder = [], sAttempts = {}, sDup = 0, sDetails = [];
+      list.forEach(function(r){
+        var nm = String(r.display_name == null ? "" : r.display_name).trim() || "匿名";
+        var tx = String(r.text != null ? r.text : (typeof r.choice === "string" ? r.choice : "")).trim();
+        if(!tx) return;
+        sAttempts[nm] = (sAttempts[nm] || 0) + 1;
+        if(sMap[nm] !== undefined) sDup++; else sOrder.push(nm);
+        sMap[nm] = tx;
+      });
+      sOrder.forEach(function(nm){
+        sDetails.push({name: nm, choice: null, text: sMap[nm], right: null, attempts: sAttempts[nm] || 1});
+      });
+      return {counts: [0, 0, 0, 0], total: sOrder.length, dup: sDup, invalid: 0, correct: 0,
+        answerIndex: -1, subjective: true, details: sDetails};
+    }
     var map = {}, order = [], attempts = {}, dup = 0, invalid = 0;
     list.forEach(function(r){
       var ch = parseInt(r.choice, 10);
@@ -1713,15 +1772,17 @@
       var s = statsOf(byQ[String(q.id)] || [], ai);
       perQ.push({
         id: q.id, stem: q.stem, answerIndex: s.answerIndex,
+        subjective: !!s.subjective,
         total: s.total, correct: s.correct,
-        rate: s.total ? pctOf(s.correct, s.total) : "—",
+        rate: s.subjective ? "—" : (s.total ? pctOf(s.correct, s.total) : "—"),
         details: s.details
       });
       s.details.forEach(function(d){
         var st = students[d.name];
-        if(!st){ st = students[d.name] = {name: d.name, answered: 0, correct: 0}; order.push(d.name); }
+        if(!st){ st = students[d.name] = {name: d.name, answered: 0, correct: 0, objAnswered: 0}; order.push(d.name); }
         st.answered++;
-        if(d.right) st.correct++;
+        if(!s.subjective) st.objAnswered++;
+        if(d.right === true) st.correct++;
       });
     });
     var qn = qs.length;
@@ -1729,8 +1790,9 @@
       var st = students[n];
       return {
         name: n, answered: st.answered, correct: st.correct,
+        objAnswered: st.objAnswered || 0,
         unanswered: Math.max(0, qn - st.answered),
-        rate: st.answered ? pctOf(st.correct, st.answered) : "—"
+        rate: st.objAnswered ? pctOf(st.correct, st.objAnswered) : "—"
       };
     });
     list.sort(function(a, b){ return b.correct - a.correct || b.answered - a.answered; });
@@ -1902,22 +1964,37 @@
       rows.slice().sort(function(x, y){ return (x.id || 0) - (y.id || 0); }).forEach(function(a){
         var name = trim(a.display_name) || "匿名";
         attempt[name] = (attempt[name] || 0) + 1;
-        answerRows.push({id: a.id, questionId: q.id, displayName: name, choice: parseInt(a.choice, 10),
-          createdAt: a.created_at, attemptNo: attempt[name]});
+        var chv = parseInt(a.choice, 10);
+        var rec = {id: a.id, questionId: q.id, displayName: name,
+          choice: isFinite(chv) ? chv : null,
+          createdAt: a.created_at, attemptNo: attempt[name]};
+        if(a.text != null && String(a.text) !== "") rec.text = String(a.text);
+        answerRows.push(rec);
       });
       var map = {}, counts = [0, 0, 0, 0], correct = 0;
+      var qIsSubjective = parseInt(q.answer_index, 10) === -1;
       rows.slice().sort(function(x, y){ return (parseInt(x.id, 10) || 0) - (parseInt(y.id, 10) || 0); })
         .forEach(function(a){
           var ch = parseInt(a.choice, 10);
-          if(ch >= 0 && ch < 4){ map[trim(a.display_name) || "匿名"] = ch; }
+          var nm = trim(a.display_name) || "匿名";
+          if(qIsSubjective){
+            var tx = String(a.text != null ? a.text : (typeof a.choice === "string" ? a.choice : "")).trim();
+            if(tx) map[nm] = tx;
+            return;
+          }
+          if(ch >= 0 && ch < 4){ map[nm] = ch; }
         });
-      Object.keys(map).forEach(function(n){
-        counts[map[n]]++;
-        if(parseInt(q.answer_index, 10) === map[n]) correct++;
-      });
       var total = Object.keys(map).length;
-      perQ[q.id] = {total: total, counts: counts, correct: correct,
-        correctRate: total ? (Math.round(correct * 1000 / total) / 10) + "%" : "0%"};
+      if(qIsSubjective){
+        perQ[q.id] = {total: total, counts: counts, correct: 0, correctRate: "—"};
+      } else {
+        Object.keys(map).forEach(function(n){
+          counts[map[n]]++;
+          if(parseInt(q.answer_index, 10) === map[n]) correct++;
+        });
+        perQ[q.id] = {total: total, counts: counts, correct: correct,
+          correctRate: total ? (Math.round(correct * 1000 / total) / 10) + "%" : "0%"};
+      }
     });
 
     var maxId = function(arr){ return arr.reduce(function(m, x){ return Math.max(m, parseInt(x.id, 10) || 0); }, 0); };
@@ -1975,7 +2052,7 @@
       var keyRow = res[1] || null;
       var answerIndex = (keyRow && keyRow.answer_index !== null && keyRow.answer_index !== undefined)
         ? parseInt(keyRow.answer_index, 10) : null;
-      if(answerIndex !== null && !(answerIndex >= 0 && answerIndex < 4)) answerIndex = null;
+      if(answerIndex !== null && answerIndex !== -1 && !(answerIndex >= 0 && answerIndex < 4)) answerIndex = null;
       var s = statsOf(rows, answerIndex);
       var stem = (cached && cached.stem) || ("题目 #" + qid);
       var opts = cached ? parseOptions(cached.options) : [];
@@ -1983,38 +2060,56 @@
         room: (c.getIdentity() || {}).room || "",
         date: new Date().toISOString().slice(0, 10)};
 
-      var body = '<div class="cf-dash-head">' +
-        '<div class="cf-dash-q">#' + esc(qid) + "　" + escStem(stem) + "</div>" +
-        '<div class="cf-dash-kpi">' +
-          '<span class="cf-kpi"><b>' + (s.answerIndex === null || !s.total ? "—" : pctOf(s.correct, s.total)) + "</b><i>正确率</i></span>" +
-          '<span class="cf-kpi"><b>' + s.total + "</b><i>有效作答</i></span>" +
-          '<span class="cf-kpi"><b>' + (s.answerIndex === null ? "—" : "ABCD".charAt(s.answerIndex)) + "</b><i>正确答案</i></span>" +
-          (s.dup ? '<span class="cf-kpi"><b>' + s.dup + "</b><i>异常重复</i></span>" : "") +
-        "</div></div>";
-
-      if(!s.total){
-        body += '<div class="cf-empty">本题暂无作答，学生提交后会即时汇总。</div>';
+      var body = "";
+      if(s.subjective){
+        body += '<div class="cf-dash-head">' +
+          '<div class="cf-dash-q">#' + esc(qid) + "　" + escStem(stem) + "</div>" +
+          '<div class="cf-dash-kpi">' +
+            '<span class="cf-kpi"><b>' + s.total + "</b><i>已提交</i></span>" +
+            '<span class="cf-kpi"><b>主观</b><i>题型</i></span>' +
+            (s.dup ? '<span class="cf-kpi"><b>' + s.dup + "</b><i>异常重复</i></span>" : "") +
+          "</div></div>";
+        if(!s.total){
+          body += '<div class="cf-empty">本题暂无作答，学生提交后会即时汇总。</div>';
+        } else {
+          body += '<div class="cf-text-answers">' + s.details.map(function(d){
+            return '<div class="cf-text-answer"><b>' + esc(d.name) + "</b><p>" + esc(d.text) + "</p></div>";
+          }).join("") + "</div>";
+        }
       } else {
-        body += '<div class="cf-bars">' + ["A", "B", "C", "D"].map(function(k, i){
-          var w = Math.round(s.counts[i] * 100 / s.total);
-          return '<div class="cf-bar-row' + (s.answerIndex === i ? " is-key" : "") + '">' +
-            '<span class="cf-bar-k">' + k + "</span>" +
-            '<div class="cf-bar-track"><div class="cf-bar-fill" style="width:' + w + '%"></div></div>' +
-            '<span class="cf-bar-v">' + s.counts[i] + " 人 · " + w + "%</span></div>";
-        }).join("") + "</div>";
+        body += '<div class="cf-dash-head">' +
+          '<div class="cf-dash-q">#' + esc(qid) + "　" + escStem(stem) + "</div>" +
+          '<div class="cf-dash-kpi">' +
+            '<span class="cf-kpi"><b>' + (s.answerIndex === null || !s.total ? "—" : pctOf(s.correct, s.total)) + "</b><i>正确率</i></span>" +
+            '<span class="cf-kpi"><b>' + s.total + "</b><i>有效作答</i></span>" +
+            '<span class="cf-kpi"><b>' + (s.answerIndex === null ? "—" : "ABCD".charAt(s.answerIndex)) + "</b><i>正确答案</i></span>" +
+            (s.dup ? '<span class="cf-kpi"><b>' + s.dup + "</b><i>异常重复</i></span>" : "") +
+          "</div></div>";
 
-        body += '<div class="cf-people">' + s.details.map(function(d){
-          var cls = s.answerIndex === null ? "is-na" : (d.right ? "is-right" : "is-wrong");
-          return '<span class="cf-person ' + cls + '">' + esc(d.name) +
-            "<em>" + "ABCD".charAt(d.choice) + "</em></span>";
-        }).join("") + "</div>";
-      }
+        if(!s.total){
+          body += '<div class="cf-empty">本题暂无作答，学生提交后会即时汇总。</div>';
+        } else {
+          body += '<div class="cf-bars">' + ["A", "B", "C", "D"].map(function(k, i){
+            var w = Math.round(s.counts[i] * 100 / s.total);
+            return '<div class="cf-bar-row' + (s.answerIndex === i ? " is-key" : "") + '">' +
+              '<span class="cf-bar-k">' + k + "</span>" +
+              '<div class="cf-bar-track"><div class="cf-bar-fill" style="width:' + w + '%"></div></div>' +
+              '<span class="cf-bar-v">' + s.counts[i] + " 人 · " + w + "%</span></div>";
+          }).join("") + "</div>";
 
-      if(s.answerIndex === null){
-        body += '<p class="cf-acc">正确率不可用：未能读取答案列（学生端为列级权限禁止，教师端需走取答案通道）。</p>';
-      }
-      if(s.invalid){
-        body += '<p class="cf-acc">另有 ' + s.invalid + " 条无效选项未计入。</p>";
+          body += '<div class="cf-people">' + s.details.map(function(d){
+            var cls = s.answerIndex === null ? "is-na" : (d.right ? "is-right" : "is-wrong");
+            return '<span class="cf-person ' + cls + '">' + esc(d.name) +
+              "<em>" + "ABCD".charAt(d.choice) + "</em></span>";
+          }).join("") + "</div>";
+        }
+
+        if(s.answerIndex === null){
+          body += '<p class="cf-acc">正确率不可用：未能读取答案列（学生端为列级权限禁止，教师端需走取答案通道）。</p>';
+        }
+        if(s.invalid){
+          body += '<p class="cf-acc">另有 ' + s.invalid + " 条无效选项未计入。</p>";
+        }
       }
 
       var dis = s.total ? "" : " disabled";
@@ -2074,8 +2169,8 @@
     var qs = [["题号", "题干", "正确答案", "有效作答", "答对", "正确率"]];
     o.perQuestion.forEach(function(p){
       qs.push([p.id, stemText(p.stem),
-        p.answerIndex === null ? "不可用" : "ABCD".charAt(p.answerIndex),
-        p.total, p.correct, p.rate]);
+        p.subjective ? "主观题" : (p.answerIndex === null ? "不可用" : "ABCD".charAt(p.answerIndex)),
+        p.total, p.subjective ? "—" : p.correct, p.rate]);
     });
     var ws2 = XLSX.utils.aoa_to_sheet(qs);
     ws2["!cols"] = [{wch: 6}, {wch: 46}, {wch: 10}, {wch: 10}, {wch: 8}, {wch: 10}];
@@ -2084,8 +2179,9 @@
     var dt = [["题号", "题干", "姓名/昵称", "选择", "是否正确"]];
     o.perQuestion.forEach(function(p){
       (p.details || []).forEach(function(d){
-        dt.push([p.id, stemText(p.stem), d.name, "ABCD".charAt(d.choice),
-          p.answerIndex === null ? "不可用" : (d.right ? "正确" : "错误")]);
+        dt.push([p.id, stemText(p.stem), d.name,
+          p.subjective ? String(d.text == null ? "" : d.text) : "ABCD".charAt(d.choice),
+          p.subjective ? "已提交" : (p.answerIndex === null ? "不可用" : (d.right ? "正确" : "错误"))]);
       });
     });
     var ws3 = XLSX.utils.aoa_to_sheet(dt);
@@ -2113,7 +2209,9 @@
             var qs = [{id: lastStats.qid, stem: lastStats.stem,
               options: JSON.stringify(lastStats.opts || []), answer_index: lastStats.s.answerIndex}];
             var ans = lastStats.s.details.map(function(x){
-              return {question_id: lastStats.qid, display_name: x.name, choice: x.choice};
+              var oo = {question_id: lastStats.qid, display_name: x.name, choice: x.choice};
+              if(x.text != null) oo.text = x.text;
+              return oo;
             });
             payload = {questions: qs, answers: ans};
           }
@@ -2168,7 +2266,7 @@
         return;
       }
       var totalAns = 0, totalRight = 0;
-      o.students.forEach(function(x){ totalAns += x.answered; totalRight += x.correct; });
+      o.students.forEach(function(x){ totalAns += (x.objAnswered || 0); totalRight += x.correct; });
       var avg = totalAns ? pctOf(totalRight, totalAns) : "—";
       var body = '<div class="cf-dash-head">' +
         '<div class="cf-dash-q">共 ' + o.questionCount + " 道题 · " + o.studentCount + " 人参与</div>" +
@@ -2180,15 +2278,16 @@
       body += '<div class="cf-ov-wrap"><table class="cf-ov"><thead><tr>' +
         "<th>姓名</th><th>已答</th><th>答对</th><th>正确率</th></tr></thead><tbody>" +
         o.students.map(function(x){
-          var rate = x.answered ? Math.round(x.correct * 100 / x.answered) : 0;
-          var cls = rate >= 60 ? "" : (rate > 0 ? " is-low" : " is-zero");
+          var obj = x.objAnswered || 0;
+          var rate = obj ? Math.round(x.correct * 100 / obj) : 0;
+          var cls = !obj ? "" : (rate >= 60 ? "" : (rate > 0 ? " is-low" : " is-zero"));
           return "<tr><td>" + esc(x.name) + "</td>" +
             '<td class="num">' + x.answered + "/" + o.questionCount + "</td>" +
             '<td class="num">' + x.correct + "</td>" +
             '<td><div class="cf-rate"><div class="cf-mini' + cls + '"><i style="width:' + rate + '%"></i></div>' +
-            "<span>" + (x.answered ? rate + "%" : "—") + "</span></div></td></tr>";
+            "<span>" + (obj ? rate + "%" : "—") + "</span></div></td></tr>";
         }).join("") + "</tbody></table></div>";
-      body += '<p class="cf-acc">仅统计已作答的题目；未作答题不计入正确率。</p>';
+      body += '<p class="cf-acc">仅统计已作答的题目；主观题计入已答但不计入正确率。</p>';
       openModal("全班答题总览", body,
         '<button type="button" class="cf-btn" data-cf-modal="saveStats">保存到答题记录</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
@@ -2246,17 +2345,36 @@
     var key = submitKeyOf(q.id, (liveIdentity() || {}).room);
     var picked = state.live.submitted[key];
     var answered = picked !== undefined;
+    var subjective = opts.length === 0;
     box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + escStem(q.stem) + "</div>" +
-      (opts.length ? opts.map(function(o, i){
-        var cls = "cf-q-opt" + (answered && picked === i ? " picked" : "");
-        return '<button type="button" class="' + cls + '" data-answer="' + q.id + ":" + i + '"' +
-          (answered ? " disabled" : "") + ">" + "ABCD"[i] + ". " + esc(o) + "</button>";
-      }).join("") +
-      (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + "ABCD".charAt(picked) + "），不可重复作答。</p>" : "")
-      : '<p class="cf-sub">本题为主观题，仅展示题干，无需选择作答。</p>');
+      (subjective
+        ? ('<label class="cf-field"><span>你的答案（主观题）</span><textarea id="cfSubjAnswer" rows="3" maxlength="1000" placeholder="请用文字作答，提交后不可修改"' + (answered ? " disabled" : "") + '>' + (answered ? esc(String(picked)) : "") + "</textarea></label>" +
+          (answered ? '<p class="cf-sub cf-submitted">本题已提交，不可重复作答。</p>'
+                    : '<button type="button" class="cf-btn" data-subject="' + q.id + '">提交答案</button>'))
+        : (opts.map(function(o, i){
+          var cls = "cf-q-opt" + (answered && picked === i ? " picked" : "");
+          return '<button type="button" class="' + cls + '" data-answer="' + q.id + ":" + i + '"' +
+            (answered ? " disabled" : "") + ">" + "ABCD"[i] + ". " + esc(o) + "</button>";
+        }).join("") +
+        (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + "ABCD".charAt(picked) + "），不可重复作答。</p>" : "")));
     var mb = state.modal && state.modal.querySelector(".cf-modal-body");
     if(!mb) return;
     mb.onclick = function(e){
+      var sb = e.target.closest ? e.target.closest("[data-subject]") : null;
+      if(sb){
+        var ta = byId("cfSubjAnswer");
+        var txt = ta ? String(ta.value || "").trim() : "";
+        if(!txt){ toast("请填写答案", "warn"); return; }
+        var k2 = submitKeyOf(sb.getAttribute("data-subject"), (liveIdentity() || {}).room);
+        if(state.live.submitted[k2] !== undefined){ toast("本题已提交，不能重复作答", "warn"); return; }
+        cloud().submitAnswer(sb.getAttribute("data-subject"), txt).then(function(){
+          state.live.submitted[k2] = txt; saveSubmitted();
+          toast("已提交答案，本题不可重复作答");
+          state.live.currentQ = null;
+          showIncomingQuestion(q);
+        }).catch(function(err){ toast(err.message, "warn"); });
+        return;
+      }
       var b = e.target.closest ? e.target.closest("[data-answer]") : null;
       if(!b || b.disabled) return;
       var parts = b.getAttribute("data-answer").split(":");
@@ -2265,7 +2383,7 @@
         toast("本题已提交，不能重复作答", "warn");
         return;
       }
-      cloud().submitAnswer(parts[0], parts[1]).then(function(){
+      cloud().submitAnswer(parts[0], parseInt(parts[1], 10)).then(function(){
         state.live.submitted[k] = parseInt(parts[1], 10);
         saveSubmitted();
         toast("已提交答案 " + "ABCD"[parseInt(parts[1], 10)] + "，本题不可重复作答");

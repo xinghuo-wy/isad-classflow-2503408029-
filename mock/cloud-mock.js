@@ -163,18 +163,22 @@
   function submitAnswer(questionId, choice){
     if(!identity()) return Promise.reject(new Error("请先进入课堂"));
     var qid = parseInt(questionId, 10);
-    var idx = parseInt(choice, 10);
-    if(!qid || idx < 0) return Promise.reject(new Error("作答无效"));
-    var row = {id: ++db.seq, question_id: qid, room: room(), display_name: identity().nickname, choice: idx, created_at: nowIso()};
+    if(!qid) return Promise.reject(new Error("作答无效"));
+    var isText = typeof choice === "string";
+    var idx = isText ? null : parseInt(choice, 10);
+    if(!isText && !(idx >= 0 && idx < 4)) return Promise.reject(new Error("作答无效"));
+    var text = isText ? trim(choice).slice(0, 1000) : null;
+    if(isText && !text) return Promise.reject(new Error("答案不能为空"));
+    var row = {id: ++db.seq, question_id: qid, room: room(), display_name: identity().nickname, choice: idx, text: text, created_at: nowIso()};
     db.answers.push(row); save();
-    return resp([{id: row.id, question_id: qid, choice: idx, created_at: row.created_at}]);
+    return resp([{id: row.id, question_id: qid, choice: idx, text: text, created_at: row.created_at}]);
   }
   function fetchAnswers(questionId){
     return resp(db.answers.filter(function(a){
       return a.room === room() && a.question_id === parseInt(questionId, 10);
     }).sort(function(a, b){ return a.id - b.id; })
       .map(function(a){
-        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, created_at: a.created_at};
+        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, text: a.text != null ? a.text : null, created_at: a.created_at};
       }));
   }
   /* 教师专用取答案：学生身份调用会拒绝，模拟云端列级权限 42501 */
@@ -196,7 +200,7 @@
     return resp(db.answers.filter(function(a){ return a.room === room(); })
       .sort(function(a, b){ return a.id - b.id; })
       .map(function(a){
-        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, created_at: a.created_at};
+        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, text: a.text != null ? a.text : null, created_at: a.created_at};
       }));
   }
   function poll(task, ms){
