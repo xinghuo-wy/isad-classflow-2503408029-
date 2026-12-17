@@ -71,6 +71,7 @@
     rosterView: {filter:"全部", keyword:""},
     xlsxPromise: null,
     qImage: "",
+    qForm: null,
     githubToken: "",
     recordRoot: null,
     apiWrite: null,
@@ -492,12 +493,20 @@
   function loadXlsxLib(){
     if(window.XLSX) return Promise.resolve(window.XLSX);
     if(state.xlsxPromise) return state.xlsxPromise;
+    /* 先读本地 vendor（零依赖）；若取不到（本地服务未启动 / 路径不可达），
+       回退到公共 CDN，避免「解析库加载失败」导致答题记录无法保存 */
+    var urls = [XLSX_LIB, "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"];
     state.xlsxPromise = new Promise(function(resolve, reject){
-      var s = document.createElement("script");
-      s.src = XLSX_LIB;
-      s.onload = function(){ window.XLSX ? resolve(window.XLSX) : reject(new Error("解析库未就绪")); };
-      s.onerror = function(){ state.xlsxPromise = null; reject(new Error("解析库加载失败")); };
-      document.head.appendChild(s);
+      var i = 0;
+      function loadNext(){
+        if(i >= urls.length){ state.xlsxPromise = null; reject(new Error("解析库加载失败")); return; }
+        var s = document.createElement("script");
+        s.src = urls[i++];
+        s.onload = function(){ window.XLSX ? resolve(window.XLSX) : loadNext(); };
+        s.onerror = function(){ loadNext(); };
+        document.head.appendChild(s);
+      }
+      loadNext();
     });
     return state.xlsxPromise;
   }
@@ -679,7 +688,7 @@
       var action = btn.getAttribute("data-cf");
       if(action === "roster"){ hasRoster() ? openRoster() : openImport(); }
       else if(action === "live") openLiveEntry();
-      else if(action === "danmaku") toggleDanmaku(btn);
+      else if(action === "danmaku") openDanmakuPanel();
       else if(action === "practice") openPractice();
       else if(action === "export") openUploadModal();
     });
@@ -732,18 +741,14 @@
         state.qImage = "";
         var pvq = byId("cfQImgPrev"); if(pvq) pvq.innerHTML = "";
       }
-      else if(a === "livePublish"){
-        var stem = byId("cfQStem"), opts = byId("cfQOpts"), ans = byId("cfQAnswer");
-        var text = stem ? stem.value.trim() : "";
-        if(!text && !state.qImage){ toast("请输入题干，或选择一张题目图片", "warn"); return; }
-        var fullStem = text + (state.qImage ? ((text ? "\n\n" : "") + "![题目图片](" + state.qImage + ")") : "");
-        var list = opts.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
-        if(list.length < 2){ toast("至少填写两个选项", "warn"); return; }
-        cloud().publishQuestion({stem:fullStem, options:list, answer_index:ans.value}).then(function(){
-          toast("题目已发布给学生端"); stem.value = ""; opts.value = ""; state.qImage = ""; var pv = byId("cfQImgPrev"); if(pv) pv.innerHTML = ""; refreshTeacherList();
-        }).catch(function(err){ toast(err.message, "warn"); });
-      }
+      else if(a === "livePublish") publishQuestionForm();
       else if(a === "liveSend") sendLive();
+      else if(a === "dmToggle") toggleDanmaku();
+      else if(a === "cfDmSend"){
+        var dmf = byId("cfDanmakuText");
+        if(!dmf || !dmf.value.trim()){ toast("请输入弹幕内容", "warn"); }
+        else { shoot(dmf.value.trim()); dmf.value = ""; dmf.focus(); }
+      }
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "liveRetry") retryLiveSync();
       else if(a === "overall") openOverallPanel();
@@ -1432,6 +1437,106 @@
     };
     reader.readAsText(file, "utf-8");
   }
+  /* ---------------- 出题表单：题型 / 来源 / 选项点选 ---------------- */
+  function qFormState(){
+    if(!state.qForm) state.qForm = {type: "choice", src: "text", pickOpts: [], pickAns: null, judge: null};
+    return state.qForm;
+  }
+  function refreshQFormUI(){
+    var f = qFormState();
+    var root = state.modal;
+    if(!root) return;
+    root.querySelectorAll("[data-qtype]").forEach(function(b){
+      b.classList.toggle("on", b.getAttribute("data-qtype") === f.type);
+    });
+    root.querySelectorAll("[data-qsrc]").forEach(function(b){
+      b.classList.toggle("on", b.getAttribute("data-qsrc") === f.src);
+    });
+    var wText = byId("cfQStemWrap"), wImg = byId("cfQImgWrap"), wFile = byId("cfQFileWrap");
+    if(wText) wText.hidden = false;
+    if(wImg) wImg.hidden = f.src !== "image";
+    if(wFile) wFile.hidden = f.src !== "file";
+    var wOpts = byId("cfQOptsWrap"), wJudge = byId("cfQJudgeWrap");
+    if(wOpts) wOpts.hidden = f.type !== "choice";
+    if(wJudge) wJudge.hidden = f.type !== "judge";
+    var optLines = ((byId("cfQOpts") || {}).value || "").split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+    var needPick = f.type === "choice" && optLines.length < 2;
+    var pick = byId("cfQPick");
+    if(pick) pick.hidden = !needPick;
+    var ansWrap = byId("cfQAnswerWrap");
+    if(ansWrap) ansWrap.hidden = needPick;
+    root.querySelectorAll("[data-pick-opt]").forEach(function(b){
+      b.classList.toggle("on", f.pickOpts.indexOf(b.getAttribute("data-pick-opt")) > -1);
+    });
+    root.querySelectorAll("[data-pick-ans]").forEach(function(b){
+      b.classList.toggle("on", b.getAttribute("data-pick-ans") === f.pickAns);
+    });
+    root.querySelectorAll("[data-judge]").forEach(function(b){
+      b.classList.toggle("on", String(f.judge) === b.getAttribute("data-judge"));
+    });
+  }
+  function handleQFormClick(btn){
+    var f = qFormState();
+    if(btn.hasAttribute("data-qtype")){ f.type = btn.getAttribute("data-qtype"); }
+    else if(btn.hasAttribute("data-qsrc")){ f.src = btn.getAttribute("data-qsrc"); }
+    else if(btn.hasAttribute("data-pick-opt")){
+      var L = btn.getAttribute("data-pick-opt");
+      var i = f.pickOpts.indexOf(L);
+      if(i > -1) f.pickOpts.splice(i, 1); else f.pickOpts.push(L);
+      if(f.pickAns && f.pickOpts.indexOf(f.pickAns) < 0) f.pickAns = null;
+    }
+    else if(btn.hasAttribute("data-pick-ans")){
+      var A = btn.getAttribute("data-pick-ans");
+      if(f.pickOpts.indexOf(A) < 0) f.pickOpts.push(A);
+      f.pickOpts.sort();
+      f.pickAns = A;
+    }
+    else if(btn.hasAttribute("data-judge")){
+      f.judge = parseInt(btn.getAttribute("data-judge"), 10);
+    }
+    refreshQFormUI();
+  }
+  function publishQuestionForm(){
+    var f = qFormState();
+    var stemEl = byId("cfQStem"), optsEl = byId("cfQOpts");
+    var text = stemEl ? stemEl.value.trim() : "";
+    var hasImg = !!state.qImage;
+    if(!text && !hasImg){ toast("请输入题干，或选择题目图片", "warn"); return; }
+    var fullStem = text + (hasImg ? ((text ? "\n\n" : "") + "![题目图片](" + state.qImage + ")") : "");
+    var options = [], answerIndex = -1;
+    if(f.type === "subjective"){
+      options = [];
+      answerIndex = -1;
+    } else if(f.type === "judge"){
+      if(f.judge === null || f.judge === undefined){ toast("判断题请点选「对」或「错」作为正确答案", "warn"); return; }
+      options = ["对", "错"];
+      answerIndex = f.judge;
+    } else {
+      var list = optsEl ? optsEl.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean) : [];
+      if(list.length >= 2){
+        options = list.slice(0, 5);
+        var sel = byId("cfQAnswer");
+        answerIndex = sel ? parseInt(sel.value, 10) : 0;
+        if(!(answerIndex >= 0 && answerIndex < options.length)) answerIndex = 0;
+      } else {
+        if(f.pickOpts.length < 2){ toast("选项框为空：请点选本题有哪些选项（至少 2 个）", "warn"); return; }
+        if(!f.pickAns){ toast("请点选正确选项", "warn"); return; }
+        var sorted = f.pickOpts.slice().sort();
+        options = sorted.map(function(L){ return "选项 " + L; });
+        answerIndex = sorted.indexOf(f.pickAns);
+      }
+    }
+    cloud().publishQuestion({stem: fullStem, options: options, answer_index: answerIndex}).then(function(){
+      toast("题目已发布给学生端");
+      if(stemEl) stemEl.value = "";
+      if(optsEl) optsEl.value = "";
+      state.qImage = "";
+      var pv = byId("cfQImgPrev"); if(pv) pv.innerHTML = "";
+      state.qForm = {type: f.type, src: f.src, pickOpts: [], pickAns: null, judge: null};
+      refreshQFormUI();
+      refreshTeacherList();
+    }).catch(function(err){ toast(err.message, "warn"); });
+  }
   function refreshTeacherList(){
     var m = state.modal;
     if(!m || m.hidden) return;
@@ -1453,7 +1558,7 @@
         qbox.innerHTML = rows.length ? rows.slice().reverse().map(function(r){
           var opts = parseOptions(r.options);
           return '<div class="cf-q-row"><b>#' + r.id + " " + escStem(r.stem) + "</b>" +
-            '<span class="cf-sub">' + opts.map(function(o, i){ return "ABCD"[i] + ". " + esc(o); }).join(" · ") + "</span>" +
+            '<span class="cf-sub">' + (opts.length ? opts.map(function(o, i){ return "ABCD"[i] + ". " + esc(o); }).join(" · ") : "主观题（无选项）") + "</span>" +
             '<button type="button" class="cf-btn ghost" data-stats="' + r.id + '">答题统计</button>' +
             '<button type="button" class="cf-btn ghost" data-withdraw="' + r.id + '">撤回</button></div>';
         }).join("") : '<div class="cf-empty">暂无已发布题目</div>';
@@ -1480,21 +1585,45 @@
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
       '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
       '<h4 class="cf-h4">发布随堂题</h4>' +
-      '<label class="cf-field"><span>题干（可只发图片，图片会随题干一起发布）</span><textarea id="cfQStem" rows="2" maxlength="4000" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label>' +
-      '<div class="cf-q-tools">' +
-        '<label class="cf-btn ghost cf-file-btn">插入图片<input type="file" id="cfQImg" accept="image/*" hidden></label>' +
-        '<label class="cf-btn ghost cf-file-btn">从文件导入题目<input type="file" id="cfQFile" accept=".json,.csv,.txt,.md" hidden></label>' +
-        '<span class="cf-sub">导入支持 JSON（[{stem,options,answer_index}]）或每行「题干|A|B|C|D|答案」</span>' +
+      '<div class="cf-q-row"><span class="cf-q-label">题型</span>' +
+        '<button type="button" class="cf-seg on" data-qtype="choice">选择题</button>' +
+        '<button type="button" class="cf-seg" data-qtype="judge">判断题</button>' +
+        '<button type="button" class="cf-seg" data-qtype="subjective">主观题</button>' +
       '</div>' +
+      '<div class="cf-q-row"><span class="cf-q-label">出题方式</span>' +
+        '<button type="button" class="cf-seg on" data-qsrc="text">打字</button>' +
+        '<button type="button" class="cf-seg" data-qsrc="image">图片</button>' +
+        '<button type="button" class="cf-seg" data-qsrc="file">导入文件</button>' +
+      '</div>' +
+      '<div id="cfQStemWrap"><label class="cf-field"><span>题干</span><textarea id="cfQStem" rows="2" maxlength="4000" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label></div>' +
+      '<div id="cfQImgWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择图片<input type="file" id="cfQImg" accept="image/*" hidden></label><span class="cf-sub">只需图片时题干可留空，发布后学生端显示图片</span></div>' +
+      '<div id="cfQFileWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择题目文件<input type="file" id="cfQFile" accept=".json,.csv,.txt,.md" hidden></label><span class="cf-sub">JSON 或每行「题干|A|B|C|D|答案」</span></div>' +
       '<div id="cfQImgPrev"></div>' +
-      '<label class="cf-field"><span>选项（每行一个，A/B/C/D）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
-      '<label class="cf-field"><span>正确答案</span><select id="cfQAnswer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label>' +
+      '<div id="cfQOptsWrap">' +
+        '<label class="cf-field"><span>选项（每行一个，A–E；可留空，发布时点选）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
+        '<div class="cf-q-pick" id="cfQPick" hidden>' +
+          '<div class="cf-pick-row"><span class="cf-pick-label">本题有哪些选项</span><div class="cf-pick-opts" id="cfQPickOpts">' +
+            '<button type="button" class="cf-seg" data-pick-opt="A">A</button><button type="button" class="cf-seg" data-pick-opt="B">B</button><button type="button" class="cf-seg" data-pick-opt="C">C</button><button type="button" class="cf-seg" data-pick-opt="D">D</button><button type="button" class="cf-seg" data-pick-opt="E">E</button>' +
+          '</div></div>' +
+          '<div class="cf-pick-row"><span class="cf-pick-label">正确选项</span><div class="cf-pick-opts" id="cfQPickAns">' +
+            '<button type="button" class="cf-seg" data-pick-ans="A">A</button><button type="button" class="cf-seg" data-pick-ans="B">B</button><button type="button" class="cf-seg" data-pick-ans="C">C</button><button type="button" class="cf-seg" data-pick-ans="D">D</button><button type="button" class="cf-seg" data-pick-ans="E">E</button>' +
+          '</div></div>' +
+        '</div>' +
+        '<label class="cf-field" id="cfQAnswerWrap"><span>正确答案</span><select id="cfQAnswer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option><option value="4">E</option></select></label>' +
+      '</div>' +
+      '<div id="cfQJudgeWrap" class="cf-q-pick" hidden>' +
+        '<div class="cf-pick-row"><span class="cf-pick-label">正确答案（必选）</span><div class="cf-pick-opts" id="cfQJudgeAns">' +
+          '<button type="button" class="cf-seg" data-judge="0">对</button><button type="button" class="cf-seg" data-judge="1">错</button>' +
+        '</div></div>' +
+      '</div>' +
       '<button type="button" class="cf-btn" data-cf-modal="livePublish">发布题目</button>' +
       '<h4 class="cf-h4">弹幕管理</h4><div id="cfLiveDmList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>' +
       '<h4 class="cf-h4">已发布题目</h4><div id="cfLiveQuestionList" class="cf-live-list"><div class="cf-empty">加载中…</div></div>';
     var foot = '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("课堂互动 · 教师端", body, foot);
     if(!state.live.running) startLiveSync();
+    state.qForm = {type: "choice", src: "text", pickOpts: [], pickAns: null, judge: null};
+    refreshQFormUI();
     refreshLiveStatus();
     refreshTeacherList();
     var mb = state.modal.querySelector(".cf-modal-body");
@@ -1507,6 +1636,11 @@
         cloud().withdrawQuestion(t.getAttribute("data-withdraw")).then(function(){ toast("题目已撤回"); refreshTeacherList(); }).catch(function(err){ toast(err.message, "warn"); });
       }
       if(t.matches && t.matches("[data-stats]")) showStats(t.getAttribute("data-stats"));
+      var qa = t.closest ? t.closest("[data-qtype],[data-qsrc],[data-pick-opt],[data-pick-ans],[data-judge]") : null;
+      if(qa) handleQFormClick(qa);
+    });
+    mb.addEventListener("input", function(e){
+      if(e.target && (e.target.id === "cfQOpts" || e.target.id === "cfQStem")) refreshQFormUI();
     });
     mb.addEventListener("change", function(e){
       var t = e.target;
@@ -2071,7 +2205,10 @@
     var f = byId("cfLiveDmText");
     if(!f || !f.value.trim()){ toast("请输入弹幕内容", "warn"); return; }
     var text = f.value.trim();
-    cloud().sendDanmaku(text).then(function(){ f.value = ""; shoot(text); f.focus(); }).catch(function(err){ toast(err.message, "warn"); });
+    cloud().sendDanmaku(text).then(function(rows){
+      (rows || []).forEach(function(r){ if(r && r.id !== undefined) state.live.seenDm[r.id] = true; });
+      f.value = ""; shoot(text); f.focus();
+    }).catch(function(err){ toast(err.message, "warn"); });
   }
   /* 学生端：一题一次作答。已答记录存本机，刷新页面后仍保持不可重复作答；
      统计侧仍按昵称去重作为兜底（跨设备重复提交无法仅靠前端拦截）。 */
@@ -2099,12 +2236,13 @@
     var picked = state.live.submitted[key];
     var answered = picked !== undefined;
     box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + escStem(q.stem) + "</div>" +
-      opts.map(function(o, i){
+      (opts.length ? opts.map(function(o, i){
         var cls = "cf-q-opt" + (answered && picked === i ? " picked" : "");
         return '<button type="button" class="' + cls + '" data-answer="' + q.id + ":" + i + '"' +
           (answered ? " disabled" : "") + ">" + "ABCD"[i] + ". " + esc(o) + "</button>";
       }).join("") +
-      (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + "ABCD".charAt(picked) + "），不可重复作答。</p>" : "");
+      (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + "ABCD".charAt(picked) + "），不可重复作答。</p>" : "")
+      : '<p class="cf-sub">本题为主观题，仅展示题干，无需选择作答。</p>');
     var mb = state.modal && state.modal.querySelector(".cf-modal-body");
     if(!mb) return;
     mb.onclick = function(e){
@@ -2149,33 +2287,50 @@
     layer.appendChild(item);
     item.addEventListener("animationend", function(){ item.remove(); });
   }
-  function toggleDanmaku(btn){
-    state.danmakuOn = !state.danmakuOn;
-    var layer = byId("cfDanmaku");
-    if(!layer){
-      layer = document.createElement("div");
-      layer.id = "cfDanmaku";
-      layer.className = "cf-danmaku";
-      layer.hidden = true;
-      layer.setAttribute("aria-hidden", "true");
-      document.body.appendChild(layer);
-    }
+  /* 开关只控制飘屏层显隐，不再循环播放演示弹幕（旧实现每 2.8 秒重播固定文案，
+     导致同一条弹幕反复出现） */
+  function setDanmakuEnabled(on){
+    state.danmakuOn = !!on;
+    var layer = ensureDanmakuLayer();
     layer.hidden = !state.danmakuOn;
-    if(btn){
-      btn.classList.toggle("on", state.danmakuOn);
-      btn.setAttribute("aria-pressed", String(state.danmakuOn));
+    if(!state.danmakuOn) layer.innerHTML = "";
+    var dockBtn = document.querySelector('#cfDock [data-cf="danmaku"]');
+    if(dockBtn){
+      dockBtn.classList.toggle("on", state.danmakuOn);
+      dockBtn.setAttribute("aria-pressed", String(state.danmakuOn));
     }
-    if(state.danmakuOn){
-      shoot("ClassFlow 弹幕已开启");
-      state.danmakuTimer = setInterval(function(){
-        shoot(SEEDS[Math.floor(Math.random() * SEEDS.length)]);
-      }, 2800);
-      openDanmakuInput();
-    }else{
-      clearInterval(state.danmakuTimer);
-      state.danmakuTimer = null;
-      layer.innerHTML = "";
-      toast("弹幕已关闭");
+    var pBtn = byId("cfDmToggle");
+    if(pBtn){
+      pBtn.textContent = state.danmakuOn ? "关闭弹幕" : "开启弹幕";
+      var st = byId("cfDmState");
+      if(st) st.textContent = state.danmakuOn ? "当前：已开启" : "当前：已关闭";
+    }
+    if(state.danmakuOn) shoot("ClassFlow 弹幕已开启");
+  }
+  function toggleDanmaku(btn){
+    setDanmakuEnabled(!state.danmakuOn);
+    toast(state.danmakuOn ? "弹幕已开启" : "弹幕已关闭");
+  }
+  function openDanmakuPanel(){
+    var body =
+      '<p class="cf-sub">弹幕仅在本机飘屏显示，不上传、不共享。可在下方开关弹幕，或输入内容发送。</p>' +
+      '<div class="cf-dm-row">' +
+        '<span class="cf-dm-state" id="cfDmState">当前：' + (state.danmakuOn ? "已开启" : "已关闭") + '</span>' +
+        '<button type="button" class="cf-btn ghost" id="cfDmToggle" data-cf-modal="dmToggle">' + (state.danmakuOn ? "关闭弹幕" : "开启弹幕") + '</button>' +
+      '</div>' +
+      '<label class="cf-field"><span>弹幕内容</span><input id="cfDanmakuText" type="text" maxlength="60" placeholder="例如：这道题我选 B，对吗？"></label>' +
+      '<button type="button" class="cf-btn" data-cf-modal="cfDmSend">发送弹幕</button>';
+    var foot = '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭面板</button>';
+    openModal("课堂弹幕", body, foot);
+    var f = byId("cfDanmakuText");
+    if(f){
+      f.addEventListener("keydown", function(e){
+        if(e.key === "Enter"){
+          e.preventDefault();
+          if(f.value.trim()){ shoot(f.value.trim()); f.value = ""; f.focus(); }
+          else toast("请输入弹幕内容", "warn");
+        }
+      });
     }
   }
   function openDanmakuInput(){

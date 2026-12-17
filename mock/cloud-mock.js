@@ -139,7 +139,7 @@
     var row = {
       id: nextQuestionId(), room: room(), stem: stem,
       options: JSON.stringify((q.options || []).map(function(o){ return trim(o).slice(0, 120); }).filter(Boolean)),
-      answer_index: parseInt(q.answer_index, 10) >= 0 ? parseInt(q.answer_index, 10) : 0,
+      answer_index: (q.answer_index === -1 || q.answer_index === null || q.answer_index === undefined) ? -1 : (parseInt(q.answer_index, 10) >= 0 ? parseInt(q.answer_index, 10) : 0),
       explanation: trim(q.explanation || "").slice(0, 500),
       published: true, created_at: nowIso()
     };
