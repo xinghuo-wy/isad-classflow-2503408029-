@@ -420,3 +420,14 @@ node tools/run-tests.js
 - **验证**：`node --check` 通过；**171 项**断言失败 0（新增「主观题」模块 11 条）；Node 桩实跑 mock：主观题提交返回 `{choice:null,text:"…"}`，读取一致。
 
 ---
+
+## 40. 本次提交 refactor: 去掉「导入文件」入口；答题记录拆为选择判断与主观题两份
+
+- **改动文件**：`classflow.js`（删 `normalizeImportedQ()` / `parseQuestionsFile()` / `importQuestionsFromFile()`、表单「导入文件」按钮与文件输入、`cfQFileWrap` 区块、refreshQFormUI 的 file 分支与文件提示；`saveStatsToFolder()` 拆分两份 xlsx；新增 `buildSubjectiveXlsx()`）、`test/suite.js`（删「题目导入」9 条与主观题里 5 条导入断言，保留题干占位 3 条；总数 171 → **160**）、`04/05/06/07/demo.html/00/08/GitHub-Issue-正文.md`、`CHANGELOG.md`。
+- **出题方式**：只剩「打字 / 图片」；三个题型的导入入口一并移除。
+- **答题记录**（`答题记录/<课堂号>/` 下两份）：
+  - `答题记录-<课堂号>-选择判断.xlsx`：原三表格式（全班总览 / 逐题汇总 / 答题明细），只统计选择题与判断题；
+  - `答题记录-<课堂号>-主观题.xlsx`：单表「主观题」，仅 课堂号 / 主观题总发布数 / 主观题作答数（按题按人去重），不记对错。
+- **验证**：`node --check` 通过；160 项断言失败 0；保存逻辑按 `answer_index === -1` 区分主观题。
+
+---

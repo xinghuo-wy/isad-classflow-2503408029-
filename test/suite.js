@@ -405,24 +405,12 @@
     eq("去重", "两套去重集合互不影响", CF.takeFresh([{id: 1}], qSeen).length, 1);
   }
 
-  /* ---------------- 题目导入（图片 / 文件） ---------------- */
-  function testQuestionImport(CF){
-    var line = CF.parseQuestionsFile("需求分析阶段的核心产出是什么？|需求规格说明书|项目计划|测试报告|用户手册|A", "q.txt");
-    eq("题目导入", "管道行解析出 1 题", line.length, 1);
-    eq("题目导入", "管道行答案 A → 0", line.length ? line[0].answer_index : -1, 0);
-    eq("题目导入", "管道行 4 个选项", line.length ? line[0].options.length : -1, 4);
-
-    var js = CF.parseQuestionsFile('[{"stem":"1+1=?","options":["1","2","3"],"answer_index":1}]', "q.json");
-    eq("题目导入", "JSON 数组解析出 1 题", js.length, 1);
-    eq("题目导入", "JSON 答案保留下标", js.length ? js[0].answer_index : -1, 1);
-
-    var cn = CF.normalizeImportedQ({"题干": "中文键题目", "选项": "甲|乙", "answer": "B"});
-    ok("题目导入", "中文键与字母答案可识别", cn && cn.options.length === 2 && cn.answer_index === 1);
-
+  /* ---------------- 题干与图片占位 ---------------- */
+  function testStem(CF){
     var img = "![题目图片](data:image/png;base64,AAAA)";
-    eq("题目导入", "含图题干导出用 [图片] 占位", CF.stemText("看图作答\n\n" + img), "看图作答 [图片]");
-    eq("题目导入", "无图题干保持原样", CF.stemText("普通题干"), "普通题干");
-    ok("题目导入", "纯图片题干不被截断", CF.stemText(img) === "[图片]");
+    eq("题干", "含图题干导出用 [图片] 占位", CF.stemText("看图作答\n\n" + img), "看图作答 [图片]");
+    eq("题干", "无图题干保持原样", CF.stemText("普通题干"), "普通题干");
+    ok("题干", "纯图片题干不被截断", CF.stemText(img) === "[图片]");
   }
 
   /* ---------------- 主观题 / 判断题 ---------------- */
@@ -437,17 +425,6 @@
     eq("主观题", "按昵称末次去重后 2 人", s.total, 2);
     eq("主观题", "张三取末次答案", s.details.filter(function(d){ return d.name === "张三"; })[0].text, "修改后的答案");
     eq("主观题", "主观题正确率为不可用", s.correct, 0);
-
-    var j = CF.normalizeImportedQ({stem: "需求分析是开发的起点。", options: ["对", "错"], answer_index: 1});
-    ok("主观题", "判断题导入答案 1", j && j.options.length === 2 && j.answer_index === 1);
-    var sub = CF.normalizeImportedQ({stem: "请简述需求分析的目的"});
-    ok("主观题", "无选项导入识别为主观题", sub && sub.answer_index === -1 && sub.options.length === 0);
-
-    var linesJ = CF.parseQuestionsFile("需求分析是开发的起点|对\n需求分析无需用户参与|错", "q.txt");
-    eq("主观题", "行格式判断题解析 2 条", linesJ.length, 2);
-    ok("主观题", "行格式判断题答案", linesJ[0].answer_index === 0 && linesJ[1].answer_index === 1);
-    var linesS = CF.parseQuestionsFile("请简述需求分析的目的", "q.txt");
-    ok("主观题", "单列行识别为主观题", linesS.length === 1 && linesS[0].answer_index === -1);
 
     var o = CF.overallOf(
       [{id: 1, stem: "选择", options: ["A", "B"], answer_index: 0},
@@ -471,7 +448,7 @@
       testStats(CF);
       testArchive(CF);
       testDedup(CF);
-      testQuestionImport(CF);
+      testStem(CF);
       testSubjective(CF);
     } catch(e){
       ok("套件", "执行期间未抛异常", false, e && e.message);

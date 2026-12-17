@@ -1322,7 +1322,7 @@
       markSyncOk();
     }).catch(function(err){ markSyncFail(err); });
   }
-  /* ---------------- 题目导入（图片 / 文件） ---------------- */
+  /* ---------------- 题目图片 ---------------- */
   function compressImage(dataUrl, maxW, cb){
     try {
       var img = new Image();
@@ -1355,122 +1355,6 @@
     };
     reader.readAsDataURL(file);
   }
-  function normalizeImportedQ(item){
-    if(!item || typeof item !== "object") return null;
-    var stem = trim(item.stem || item.题干 || item.question || "");
-    if(!stem) return null;
-    var typeL = trim(item.type || item.题型 || "");
-    var opts = item.options || item.选项 || [];
-    if(typeof opts === "string") opts = opts.split(/[|\n]/);
-    if(!Array.isArray(opts)) opts = [];
-    opts = opts.map(function(x){ return trim(x); }).filter(Boolean).slice(0, 4);
-    var rawAns = (item.answer_index !== undefined) ? item.answer_index : (item.answer !== undefined ? item.answer : undefined);
-    var aStr = String(rawAns == null ? "" : rawAns).trim();
-    var judgeAnsRe = /^(对|错|正确|错误|true|false|t|f|√|×)$/i;
-    var isJudge = (typeL === "judge" || typeL === "判断题" || typeL === "判断") ||
-      (opts.length === 0 && judgeAnsRe.test(aStr)) ||
-      (opts.length === 2 && opts[0] === "对" && opts[1] === "错");
-    var isSubjective = !isJudge && (typeL === "subjective" || typeL === "主观题" || typeL === "主观" || opts.length === 0);
-    var ans;
-    if(isJudge){
-      opts = ["对", "错"];
-      ans = /^(错|错误|false|f|×|1)$/i.test(aStr) ? 1 : 0;
-    } else if(isSubjective){
-      opts = [];
-      ans = -1;
-    } else {
-      ans = rawAns;
-      if(typeof ans === "string"){
-        var a2 = ans.trim().toUpperCase();
-        ans = /^[A-E]$/.test(a2) ? "ABCDE".indexOf(a2) : (parseInt(a2, 10) - 1);
-      }
-      ans = parseInt(ans, 10);
-      if(!(ans >= 0 && ans < 4)) ans = 0;
-    }
-    if(typeof item.image === "string" && /^data:image\//.test(item.image)){
-      stem = stem + "\n\n![题目图片](" + item.image + ")";
-    }
-    return {stem: stem, options: opts, answer_index: ans};
-  }
-  function parseQuestionsFile(text, filename){
-    var t = String(text || "").replace(/^\uFEFF/, "");
-    var name = String(filename || "").toLowerCase();
-    if(/\.json$/.test(name) || /^\s*[\[{]/.test(t)){
-      var j = JSON.parse(t);
-      var arr = Array.isArray(j) ? j : (j && Array.isArray(j.questions) ? j.questions : []);
-      return arr.map(normalizeImportedQ).filter(Boolean);
-    }
-    var out = [];
-    t.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean).forEach(function(line){
-      var cells;
-      if(line.indexOf("|") > -1) cells = line.split("|");
-      else if(line.indexOf("\t") > -1) cells = line.split("\t");
-      else cells = line.split(",");
-      cells = cells.map(function(c){ return c.trim().replace(/^"|"$/g, ""); });
-      if(!cells.length) return;
-      var head = cells[0];
-      if(/^(题干|stem|题目)$/i.test(head)) return;
-      if(!head) return;
-      if(cells.length === 1){
-        out.push({stem: head, options: [], answer_index: -1});
-        return;
-      }
-      if(cells.length === 2){
-        var j = String(cells[1] || "").trim().toUpperCase();
-        if(/^(对|错|正确|错误|TRUE|FALSE|T|F|√|×)$/.test(j)){
-          out.push({stem: head, options: ["对", "错"], answer_index: /^(错|错误|FALSE|F|×)$/.test(j) ? 1 : 0});
-        }
-        return;
-      }
-      var opts = cells.slice(1, -1).filter(Boolean);
-      if(opts.length < 2) return;
-      var a = String(cells[cells.length - 1] || "").trim().toUpperCase();
-      var idx = /^[A-E]$/.test(a) ? "ABCDE".indexOf(a) : (parseInt(a, 10) - 1);
-      if(!(idx >= 0 && idx < 4)) idx = 0;
-      out.push({stem: head, options: opts.slice(0, 4), answer_index: idx});
-    });
-    return out;
-  }
-  function importQuestionsFromFile(file){
-    if(!file) return;
-    var reader = new FileReader();
-    reader.onload = function(){
-      var list;
-      try { list = parseQuestionsFile(String(reader.result || ""), file.name); }
-      catch(e){ toast("题目文件解析失败：" + e.message, "warn"); return; }
-      if(!list.length){ toast("没有解析到题目，请检查文件格式", "warn"); return; }
-      if(list.length === 1){
-        var q = list[0];
-        var stem = byId("cfQStem"), opts = byId("cfQOpts"), ans = byId("cfQAnswer");
-        var imgMatch = q.stem.match(/!\[[^\]]*\]\((data:image\/[^)]+)\)/);
-        if(imgMatch){
-          state.qImage = imgMatch[1];
-          var pv = byId("cfQImgPrev");
-          if(pv) pv.innerHTML = '<div class="cf-q-img-wrap"><img class="cf-q-img" alt="题目图片预览" src="' + state.qImage + '">' +
-            '<button type="button" class="cf-btn ghost" data-cf-modal="cfQImgClear">移除图片</button></div>';
-        }
-        if(stem) stem.value = q.stem.replace(/\n\n!\[[^\]]*\]\(data:image\/[^)]+\)$/, "");
-        if(opts) opts.value = q.options.join("\n");
-        if(ans) ans.value = String(Math.max(0, q.answer_index));
-        var f2 = qFormState();
-        if(!q.options || !q.options.length){ f2.type = "subjective"; f2.judge = null; f2.pickOpts = []; f2.pickAns = null; }
-        else if(q.options.length === 2 && q.options[0] === "对" && q.options[1] === "错"){ f2.type = "judge"; f2.judge = q.answer_index >= 0 ? q.answer_index : null; }
-        else { f2.type = "choice"; f2.pickOpts = []; f2.pickAns = null; }
-        refreshQFormUI();
-        toast("已载入 1 道题，请核对后点「发布题目」");
-        return;
-      }
-      var chain = Promise.resolve(true);
-      list.forEach(function(q){
-        chain = chain.then(function(ok){ return ok ? cloud().publishQuestion(q).then(function(){ return true; }) : false; });
-      });
-      chain.then(function(){
-        toast("已导入并发布 " + list.length + " 道题");
-        refreshTeacherList();
-      }).catch(function(err){ toast("部分题目发布失败：" + err.message, "warn"); refreshTeacherList(); });
-    };
-    reader.readAsText(file, "utf-8");
-  }
   /* ---------------- 出题表单：题型 / 来源 / 选项点选 ---------------- */
   function qFormState(){
     if(!state.qForm) state.qForm = {type: "choice", src: "text", pickOpts: [], pickAns: null, judge: null};
@@ -1486,10 +1370,9 @@
     root.querySelectorAll("[data-qsrc]").forEach(function(b){
       b.classList.toggle("on", b.getAttribute("data-qsrc") === f.src);
     });
-    var wText = byId("cfQStemWrap"), wImg = byId("cfQImgWrap"), wFile = byId("cfQFileWrap");
+    var wText = byId("cfQStemWrap"), wImg = byId("cfQImgWrap");
     if(wText) wText.hidden = false;
     if(wImg) wImg.hidden = f.src !== "image";
-    if(wFile) wFile.hidden = f.src !== "file";
     var wOpts = byId("cfQOptsWrap"), wJudge = byId("cfQJudgeWrap");
     if(wOpts) wOpts.hidden = f.type !== "choice";
     if(wJudge) wJudge.hidden = f.type !== "judge";
@@ -1519,14 +1402,6 @@
     if(stemLabel) stemLabel.textContent = h.stem;
     if(optsLabel) optsLabel.textContent = h.opts;
     if(stemEl2) stemEl2.setAttribute("placeholder", h.ph);
-    var fileHint = byId("cfQFileHint");
-    if(fileHint){
-      fileHint.textContent = f.type === "judge"
-        ? "JSON（[{stem, answer: \"对\"/\"错\"}]）或每行「题干|对/错」"
-        : (f.type === "subjective"
-          ? "JSON（[{stem}]）或每行只写题干"
-          : "JSON 或每行「题干|A|B|C|D|答案」");
-    }
   }
   function handleQFormClick(btn){
     var f = qFormState();
@@ -1646,11 +1521,9 @@
       '<div class="cf-qform-row"><span class="cf-qform-label">出题方式</span>' +
         '<button type="button" class="cf-seg on" data-qsrc="text">打字</button>' +
         '<button type="button" class="cf-seg" data-qsrc="image">图片</button>' +
-        '<button type="button" class="cf-seg" data-qsrc="file">导入文件</button>' +
       '</div>' +
       '<div id="cfQStemWrap"><label class="cf-field"><span id="cfQStemLabel">题干</span><textarea id="cfQStem" rows="2" maxlength="4000" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label></div>' +
       '<div id="cfQImgWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择图片<input type="file" id="cfQImg" accept="image/*" hidden></label><span class="cf-sub">只需图片时题干可留空，发布后学生端显示图片</span></div>' +
-      '<div id="cfQFileWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择题目文件<input type="file" id="cfQFile" accept=".json,.csv,.txt,.md" hidden></label><span class="cf-sub" id="cfQFileHint">JSON 或每行「题干|A|B|C|D|答案」</span></div>' +
       '<div id="cfQImgPrev"></div>' +
       '<div id="cfQOptsWrap">' +
         '<label class="cf-field"><span id="cfQOptsLabel">选项（每行一个，A–E；可留空，发布时点选）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
@@ -1698,7 +1571,6 @@
     mb.addEventListener("change", function(e){
       var t = e.target;
       if(t && t.id === "cfQImg"){ pickQuestionImage(t.files && t.files[0]); t.value = ""; }
-      if(t && t.id === "cfQFile"){ importQuestionsFromFile(t.files && t.files[0]); t.value = ""; }
     });
   }
   /* ---------------- 答题统计（纯函数部分，便于自动化测试） ----------------
@@ -2190,13 +2062,28 @@
 
     return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
   }
-  /* 保存答题记录：只写一个 xlsx（<root>/答题记录/<课堂号>/答题记录-<课堂号>.xlsx）。
+  /* 主观题答题记录：只记录主观题总发布数与作答数（按题按人去重），不记对错 */
+  function buildSubjectiveXlsx(XLSX, room, published, answered){
+    var wb = XLSX.utils.book_new();
+    var rows = [
+      ["项目", "数值"],
+      ["课堂号", room],
+      ["主观题总发布数", published],
+      ["主观题作答数（按题按人去重）", answered]
+    ];
+    var ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = [{wch: 28}, {wch: 12}];
+    XLSX.utils.book_append_sheet(wb, ws, "主观题");
+    return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
+  }
+  /* 保存答题记录：写两个 xlsx（<root>/答题记录/<课堂号>/ 下）——
+     答题记录-<课堂号>-选择判断.xlsx（全班总览/逐题汇总/答题明细，同原格式）
+     答题记录-<课堂号>-主观题.xlsx（仅主观题总发布数与作答数）。
      目录句柄首次由用户选择，之后记住；权限失效时借本次点击重新申请。 */
   function saveStatsToFolder(){
     if(!lastStats){ toast("暂无可保存的统计", "warn"); return; }
     var room = (cloud() && cloud().getIdentity ? (cloud().getIdentity() || {}).room : "") || lastStats.room || "ISAD";
     var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
-    var relName = "答题记录-" + room + ".xlsx";
     ready.then(function(ok){
       if(!ok){ openSaveHelp("答题记录"); return; }
       /* 优先拉全量（全部题目 + 全部作答）生成完整报告；拉不到则退化为仅含当前题 */
@@ -2215,12 +2102,33 @@
             });
             payload = {questions: qs, answers: ans};
           }
-          var o = overallOf(payload.questions, payload.answers);
-          var b64 = buildRecordsXlsx(XLSX, room, payload, o);
+          /* 选择/判断题一份（原三表格式），主观题单独一份（只记发布数与作答数） */
+          var allQ = payload.questions || [];
+          var allA = payload.answers || [];
+          var objQs = allQ.filter(function(q){ return parseInt(q.answer_index, 10) !== -1; });
+          var objIds = {};
+          objQs.forEach(function(q){ objIds[String(q.id)] = true; });
+          var objAns = allA.filter(function(a){ return objIds[String(a.question_id)]; });
+          var subQs = allQ.filter(function(q){ return parseInt(q.answer_index, 10) === -1; });
+          var subAns = allA.filter(function(a){ return !objIds[String(a.question_id)]; });
+
+          var o = overallOf(objQs, objAns);
+          var objFile = "答题记录-" + room + "-选择判断.xlsx";
+          var b64Obj = buildRecordsXlsx(XLSX, room, {questions: objQs, answers: objAns}, o);
+
+          var subPublished = subQs.length, subAnswered = 0;
+          subQs.forEach(function(q){
+            var rows = subAns.filter(function(a){ return String(a.question_id) === String(q.id); });
+            subAnswered += statsOf(rows, -1).total;
+          });
+          var subFile = "答题记录-" + room + "-主观题.xlsx";
+          var b64Sub = buildSubjectiveXlsx(XLSX, room, subPublished, subAnswered);
+
           var files = {};
-          files[relName] = {__b64: b64};
+          files[objFile] = {__b64: b64Obj};
+          files[subFile] = {__b64: b64Sub};
           return writeRecords(RECORD_DIR.answers, files).then(function(res){
-            toast("已保存 " + res.target + "/" + relName + "（" + o.questionCount + " 题 · " + o.studentCount + " 人）");
+            toast("已保存 " + res.target + "：" + objFile + "（" + o.questionCount + " 题 · " + o.studentCount + " 人）、" + subFile + "（主观题 " + subPublished + " 道 · 作答 " + subAnswered + "）");
           });
         });
       });
@@ -2758,8 +2666,6 @@
     parseText: parseRosterText,
     clearInteractionData: clearInteractionData,
     stemText: stemText,
-    parseQuestionsFile: parseQuestionsFile,
-    normalizeImportedQ: normalizeImportedQ,
     guessMapping: guessMapping,
     rosterJson: rosterJson,
     getRoster: function(){ return state.roster; },
