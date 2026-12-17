@@ -1,12 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-rem Silent launch: hidden background server + auto-open browser.
-rem The console window closes immediately (no window stays on screen).
-wscript //nologo "%~dp0tools\hide-run.js"
-if errorlevel 1 (
-  echo.
-  echo Launch failed. Try double-clicking demo.html instead, or run tools\serve.ps1 manually.
-  pause
-)
+rem Silent launch: start the local server in a hidden PowerShell window.
+rem The console window closes immediately; the browser opens automatically.
+start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tools\serve.ps1"
 endlocal

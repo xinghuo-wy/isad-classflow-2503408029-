@@ -352,3 +352,14 @@ node tools/run-tests.js
 - **结果**：图片题、文件导入、弹幕飘屏、静默启动均已可用；文档与实现保持一致。
 
 ---
+
+## 34. 本次提交 fix: 启动脚本改用隐藏窗口的 PowerShell，弃用 wscript 方案
+
+- **现象**：双击 `启动演示.cmd` 弹出 `Windows Script Host：没有文件扩展名 .js 的脚本引擎`，控制台窗口常驻。
+- **原因**：部分 Windows 未注册 `.js` 脚本宿主（或组策略禁用），`wscript` 无法运行 `tools/hide-run.js`。
+- **修复**：删去 `tools/hide-run.js`；`启动演示.cmd` 改为 `start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tools\serve.ps1"`，由 PowerShell 自身以隐藏窗口运行服务，不依赖脚本宿主。
+- **改动文件**：`启动演示.cmd`（重写）、删除 `tools/hide-run.js`、`05-实施成果/说明.md`、`06-测试报告.md`、`07-部署交付.md`。
+- **影响**：双击后控制台一闪即退，服务在后台隐藏运行并自动打开浏览器；停止仍用 `停止演示.cmd`。
+- **结果**：启动链路不再依赖 `wscript`。
+
+---
