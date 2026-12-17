@@ -2085,17 +2085,15 @@
 
     return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
   }
-  /* 主观题答题记录：只记录主观题总发布数与作答数（按题按人去重），不记对错 */
-  function buildSubjectiveXlsx(XLSX, room, published, answered){
+  /* 主观题答题记录：按人统计——每人答了主观题几道 / 主观题总数，不记对错。
+     byStudent = [{name, answered}]（同一题多次提交按末次只算 1 道） */
+  function buildSubjectiveXlsx(XLSX, room, published, byStudent){
     var wb = XLSX.utils.book_new();
-    var rows = [
-      ["项目", "数值"],
-      ["课堂号", room],
-      ["主观题总发布数", published],
-      ["主观题作答数（按题按人去重）", answered]
-    ];
+    var rows = [["姓名/昵称", "答题数", "总题数"]];
+    (byStudent || []).forEach(function(x){ rows.push([x.name, x.answered, published]); });
+    if(!byStudent || !byStudent.length) rows.push(["（暂无作答）", 0, published]);
     var ws = XLSX.utils.aoa_to_sheet(rows);
-    ws["!cols"] = [{wch: 28}, {wch: 12}];
+    ws["!cols"] = [{wch: 18}, {wch: 10}, {wch: 10}];
     XLSX.utils.book_append_sheet(wb, ws, "主观题");
     return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
   }
@@ -2139,19 +2137,24 @@
           var objFile = "答题记录-" + room + "-选择判断.xlsx";
           var b64Obj = buildRecordsXlsx(XLSX, room, {questions: objQs, answers: objAns}, o);
 
-          var subPublished = subQs.length, subAnswered = 0;
+          /* 主观题按人统计：每人答过几道主观题（同题去重），总题数 = 主观题发布数 */
+          var subMap = {}, subOrder = [];
           subQs.forEach(function(q){
             var rows = subAns.filter(function(a){ return String(a.question_id) === String(q.id); });
-            subAnswered += statsOf(rows, -1).total;
+            statsOf(rows, -1).details.forEach(function(d){
+              if(!subMap[d.name]){ subMap[d.name] = 0; subOrder.push(d.name); }
+              subMap[d.name] += 1;
+            });
           });
+          var subByStudent = subOrder.map(function(n){ return {name: n, answered: subMap[n]}; });
           var subFile = "答题记录-" + room + "-主观题.xlsx";
-          var b64Sub = buildSubjectiveXlsx(XLSX, room, subPublished, subAnswered);
+          var b64Sub = buildSubjectiveXlsx(XLSX, room, subQs.length, subByStudent);
 
           var files = {};
           files[objFile] = {__b64: b64Obj};
           files[subFile] = {__b64: b64Sub};
           return writeRecords(RECORD_DIR.answers, files).then(function(res){
-            toast("已保存 " + res.target + "：" + objFile + "（" + o.questionCount + " 题 · " + o.studentCount + " 人）、" + subFile + "（主观题 " + subPublished + " 道 · 作答 " + subAnswered + "）");
+            toast("已保存 " + res.target + "：" + objFile + "（" + o.questionCount + " 题 · " + o.studentCount + " 人）、" + subFile + "（主观题 " + subQs.length + " 道 · " + subByStudent.length + " 人作答）");
           });
         });
       });
@@ -2700,6 +2703,7 @@
     statsAoaSummary: statsAoaSummary,
     statsAoaDetails: statsAoaDetails,
     buildRecordsXlsx: buildRecordsXlsx,
+    buildSubjectiveXlsx: buildSubjectiveXlsx,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,
