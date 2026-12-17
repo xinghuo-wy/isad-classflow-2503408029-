@@ -240,6 +240,10 @@
   /* 故障注入与重置，供 A2 可靠性与测试用例使用 */
   window.CFMock = {
     reset: function(){ db = seed(); ctl.failRate = 0; ctl.failNext = 0; ctl.calls = 0; save(); },
+    clear: function(){
+      db = {seq: 17, classroom: (db && db.classroom) || {room: "ISAD", date: "", teacher: "丁老师（演示）", status: "open"}, danmaku: [], questions: [], answers: []};
+      ctl.failRate = 0; ctl.failNext = 0; ctl.calls = 0; save();
+    },
     setFailRate: function(p){ ctl.failRate = Math.max(0, Math.min(1, Number(p) || 0)); },
     failNext: function(n){ ctl.failNext = Math.max(0, parseInt(n, 10) || 0); },
     stats: function(){ return {calls: ctl.calls, failRate: ctl.failRate, failNext: ctl.failNext}; },

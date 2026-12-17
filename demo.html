@@ -90,6 +90,12 @@
     <button type="button" class="cf-btn ghost" id="resetList">清空勾选</button>
   </div>
 
+  <h2>四、课堂互动数据</h2>
+  <div class="bar">
+    <button type="button" class="cf-btn" id="clearLive">清理所有交互记录</button>
+    <span class="sum" id="clearLiveMsg">清空 mock 的弹幕 / 题目 / 答卷与本机作答记录；不影响名单、身份与配置</span>
+  </div>
+
   <div class="tip">演示时<b>不要填写 GitHub 令牌</b>：归档用「写入本地目录」，避免投屏泄露凭据。需要展示线上提交时，直接打开仓库网页看 commit 记录。</div>
   <p class="lead" style="margin-top:14px;font-size:12.5px">数据仓规范与样例：<a href="data/README.md">data/README.md</a> · <span class="mono">data/classroom/2026-12-11-ISAD/</span></p>
 </main>
@@ -212,6 +218,15 @@
     document.getElementById("resetList").addEventListener("click", function(){
       boxes.forEach(function(b){ b.checked = false; });
       try { localStorage.removeItem(KEY); } catch(e){}
+    });
+    document.getElementById("clearLive").addEventListener("click", function(){
+      if(!window.confirm("清理所有交互记录？\n\n将清空：弹幕、已发布题目、答卷（mock 数据）以及本机作答记录。\n不会影响：名单、身份、仓库配置。")) return;
+      var r = (CF && CF.clearInteractionData) ? CF.clearInteractionData() : null;
+      var msg = document.getElementById("clearLiveMsg");
+      if(msg) msg.textContent = (r && r.mock)
+        ? "已清理：弹幕 / 题目 / 答卷已清空，本机作答记录已移除"
+        : "已清理本机交互记录（仅本地；云端数据未改动）";
+      if(typeof refreshDiag === "function") refreshDiag();
     });
 
     /* ?auto=1 自动运行，便于直接截图留证 */

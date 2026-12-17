@@ -2322,6 +2322,35 @@
     setDanmakuEnabled(!state.danmakuOn);
     toast(state.danmakuOn ? "弹幕已开启" : "弹幕已关闭");
   }
+  /* 清理所有交互记录：mock 弹幕/题目/答卷、本机作答记录、同步游标与已见集合。
+     不影响名单、身份、仓库配置；真实云端模式下不触碰云端数据。 */
+  function clearInteractionData(){
+    var out = {mock: false, localKeys: []};
+    try {
+      if(window.CFMock && typeof window.CFMock.clear === "function"){ window.CFMock.clear(); out.mock = true; }
+    } catch(e){}
+    try {
+      [SUBMIT_KEY, "isad_classflow_last_archive_v1"].forEach(function(k){
+        if(localStorage.getItem(k) !== null){ localStorage.removeItem(k); out.localKeys.push(k); }
+      });
+    } catch(e){}
+    stopLiveSync();
+    state.live.lastDm = 0; state.live.lastQ = 0; state.live.currentQ = 0;
+    state.live.seenDm = {}; state.live.seenQ = {};
+    state.live.submitted = {}; state.live.dmList = []; state.live.questions = [];
+    state.live.fails = 0; state.live.room = "";
+    var qbox = byId("cfLiveQuestion");
+    if(qbox) qbox.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
+    var dbox = byId("cfLiveDmList");
+    if(dbox) dbox.innerHTML = '<div class="cf-empty">暂无弹幕</div>';
+    var qlist = byId("cfLiveQuestionList");
+    if(qlist) qlist.innerHTML = '<div class="cf-empty">暂无已发布题目</div>';
+    if(liveIdentity() && state.modal && !state.modal.hidden){
+      startLiveSync();
+      if(state.live.room && state.modal.querySelector("#cfLiveDmList")) refreshTeacherList();
+    }
+    return out;
+  }
   function openDanmakuPanel(){
     var body =
       '<p class="cf-sub">弹幕仅在本机飘屏显示，不上传、不共享。可在下方开关弹幕，或输入内容发送。</p>' +
@@ -2609,6 +2638,7 @@
   /* 供自动化检查使用 */
   window.ClassFlow = {
     parseText: parseRosterText,
+    clearInteractionData: clearInteractionData,
     stemText: stemText,
     parseQuestionsFile: parseQuestionsFile,
     normalizeImportedQ: normalizeImportedQ,

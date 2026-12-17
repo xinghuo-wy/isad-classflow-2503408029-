@@ -399,3 +399,15 @@ node tools/run-tests.js
 - **验证**：`node --check` 通过；160 项断言失败 0；`grep -c "cf-seg.on\|cf-qform-row" style.css` = 2。
 
 ---
+
+## 38. 本次提交 feat: 主界面新增「清理所有交互记录」
+
+- **需求**：已发布的题目与弹幕仍留在互动面板中（mock 数据持久化在 localStorage），需要在主界面提供一键清理。
+- **实现**：
+  - `mock/cloud-mock.js`：`window.CFMock.clear()` —— 把 `danmaku` / `questions` / `answers` 清空、`seq` 复位为 17，保留课堂与身份；
+  - `classflow.js`：`clearInteractionData()` —— 调 `CFMock.clear()`，移除 `isad_classflow_submitted_v1` 与 `isad_classflow_last_archive_v1`，重置 `state.live`（游标、已见集合、提交记录、列表），若互动面板开着则重新同步；导出为 `CF.clearInteractionData`；
+  - `demo.html`：新增「四、课堂互动数据」小节与「清理所有交互记录」按钮（带确认框）；清理后教师端弹幕/题目列表即时清空。
+- **边界**：不影响名单、身份、仓库配置；真实云端模式下只清本机记录，不调用云端删除接口。
+- **验证**：`node --check` 通过；160 项断言失败 0。
+
+---
