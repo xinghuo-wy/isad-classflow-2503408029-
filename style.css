@@ -595,3 +595,16 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 .cf-q-img-wrap{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin:6px 0}
 .cf-q-img{display:block;max-width:100%;max-height:260px;border-radius:8px;border:1px solid var(--line);background:#fff}
 .cf-q-stem .cf-q-img{max-height:220px}
+
+/* ---------- 出题表单：题型/来源分段按钮、选项点选、弹幕面板 ---------- */
+.cf-qform-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.cf-qform-label{font-size:12.5px;color:#5b6b73;min-width:56px}
+.cf-seg{border:1px solid var(--line);background:#fff;color:var(--dark);border-radius:999px;padding:6px 16px;font-size:13px;line-height:1.2;cursor:pointer;transition:background .15s,border-color .15s,color .15s,box-shadow .15s;width:auto;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.cf-seg:hover{border-color:var(--teal);color:var(--teal)}
+.cf-seg.on{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:700;box-shadow:0 0 0 2px rgba(63,167,150,.28)}
+.cf-q-pick{background:#f7fafb;border:1px solid #e2ebee;border-radius:10px;padding:10px 12px;margin:8px 0}
+.cf-pick-row{display:flex;align-items:center;gap:12px;margin:6px 0;flex-wrap:wrap}
+.cf-pick-label{font-size:12.5px;color:#5b6b73;min-width:96px}
+.cf-pick-opts{display:flex;gap:8px;flex-wrap:wrap}
+.cf-dm-row{display:flex;align-items:center;gap:12px;margin:8px 0;flex-wrap:wrap}
+.cf-dm-state{font-size:13px;color:#12586b;font-weight:600}

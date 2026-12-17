@@ -1474,6 +1474,17 @@
     root.querySelectorAll("[data-judge]").forEach(function(b){
       b.classList.toggle("on", String(f.judge) === b.getAttribute("data-judge"));
     });
+    /* 小字备注随题型变化 */
+    var stemLabel = byId("cfQStemLabel"), optsLabel = byId("cfQOptsLabel"), stemEl2 = byId("cfQStem");
+    var hints = {
+      choice: {stem: "题干（选择题）", ph: "例如：需求分析阶段的核心产出是什么？", opts: "选项（每行一个，A–E；可留空，发布时点选）"},
+      judge: {stem: "题干（判断题）", ph: "例如：需求分析是软件开发的起点。", opts: ""},
+      subjective: {stem: "题干（主观题）", ph: "例如：请简述需求分析的主要目的。", opts: ""}
+    };
+    var h = hints[f.type] || hints.choice;
+    if(stemLabel) stemLabel.textContent = h.stem;
+    if(optsLabel) optsLabel.textContent = h.opts;
+    if(stemEl2) stemEl2.setAttribute("placeholder", h.ph);
   }
   function handleQFormClick(btn){
     var f = qFormState();
@@ -1585,22 +1596,22 @@
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
       '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
       '<h4 class="cf-h4">发布随堂题</h4>' +
-      '<div class="cf-q-row"><span class="cf-q-label">题型</span>' +
+      '<div class="cf-qform-row"><span class="cf-qform-label">题型</span>' +
         '<button type="button" class="cf-seg on" data-qtype="choice">选择题</button>' +
         '<button type="button" class="cf-seg" data-qtype="judge">判断题</button>' +
         '<button type="button" class="cf-seg" data-qtype="subjective">主观题</button>' +
       '</div>' +
-      '<div class="cf-q-row"><span class="cf-q-label">出题方式</span>' +
+      '<div class="cf-qform-row"><span class="cf-qform-label">出题方式</span>' +
         '<button type="button" class="cf-seg on" data-qsrc="text">打字</button>' +
         '<button type="button" class="cf-seg" data-qsrc="image">图片</button>' +
         '<button type="button" class="cf-seg" data-qsrc="file">导入文件</button>' +
       '</div>' +
-      '<div id="cfQStemWrap"><label class="cf-field"><span>题干</span><textarea id="cfQStem" rows="2" maxlength="4000" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label></div>' +
+      '<div id="cfQStemWrap"><label class="cf-field"><span id="cfQStemLabel">题干</span><textarea id="cfQStem" rows="2" maxlength="4000" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label></div>' +
       '<div id="cfQImgWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择图片<input type="file" id="cfQImg" accept="image/*" hidden></label><span class="cf-sub">只需图片时题干可留空，发布后学生端显示图片</span></div>' +
       '<div id="cfQFileWrap" class="cf-q-tools" hidden><label class="cf-btn ghost cf-file-btn">选择题目文件<input type="file" id="cfQFile" accept=".json,.csv,.txt,.md" hidden></label><span class="cf-sub">JSON 或每行「题干|A|B|C|D|答案」</span></div>' +
       '<div id="cfQImgPrev"></div>' +
       '<div id="cfQOptsWrap">' +
-        '<label class="cf-field"><span>选项（每行一个，A–E；可留空，发布时点选）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
+        '<label class="cf-field"><span id="cfQOptsLabel">选项（每行一个，A–E；可留空，发布时点选）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
         '<div class="cf-q-pick" id="cfQPick" hidden>' +
           '<div class="cf-pick-row"><span class="cf-pick-label">本题有哪些选项</span><div class="cf-pick-opts" id="cfQPickOpts">' +
             '<button type="button" class="cf-seg" data-pick-opt="A">A</button><button type="button" class="cf-seg" data-pick-opt="B">B</button><button type="button" class="cf-seg" data-pick-opt="C">C</button><button type="button" class="cf-seg" data-pick-opt="D">D</button><button type="button" class="cf-seg" data-pick-opt="E">E</button>' +
