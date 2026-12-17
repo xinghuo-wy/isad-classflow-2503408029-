@@ -405,6 +405,26 @@
     eq("去重", "两套去重集合互不影响", CF.takeFresh([{id: 1}], qSeen).length, 1);
   }
 
+  /* ---------------- 题目导入（图片 / 文件） ---------------- */
+  function testQuestionImport(CF){
+    var line = CF.parseQuestionsFile("需求分析阶段的核心产出是什么？|需求规格说明书|项目计划|测试报告|用户手册|A", "q.txt");
+    eq("题目导入", "管道行解析出 1 题", line.length, 1);
+    eq("题目导入", "管道行答案 A → 0", line.length ? line[0].answer_index : -1, 0);
+    eq("题目导入", "管道行 4 个选项", line.length ? line[0].options.length : -1, 4);
+
+    var js = CF.parseQuestionsFile('[{"stem":"1+1=?","options":["1","2","3"],"answer_index":1}]', "q.json");
+    eq("题目导入", "JSON 数组解析出 1 题", js.length, 1);
+    eq("题目导入", "JSON 答案保留下标", js.length ? js[0].answer_index : -1, 1);
+
+    var cn = CF.normalizeImportedQ({"题干": "中文键题目", "选项": "甲|乙", "answer": "B"});
+    ok("题目导入", "中文键与字母答案可识别", cn && cn.options.length === 2 && cn.answer_index === 1);
+
+    var img = "![题目图片](data:image/png;base64,AAAA)";
+    eq("题目导入", "含图题干导出用 [图片] 占位", CF.stemText("看图作答\n\n" + img), "看图作答 [图片]");
+    eq("题目导入", "无图题干保持原样", CF.stemText("普通题干"), "普通题干");
+    ok("题目导入", "纯图片题干不被截断", CF.stemText(img) === "[图片]");
+  }
+
   function run(){
     rows = []; pass = 0; fail = 0;
     var CF = window.ClassFlow;
@@ -416,6 +436,7 @@
       testStats(CF);
       testArchive(CF);
       testDedup(CF);
+      testQuestionImport(CF);
     } catch(e){
       ok("套件", "执行期间未抛异常", false, e && e.message);
     }

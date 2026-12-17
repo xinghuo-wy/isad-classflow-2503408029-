@@ -115,7 +115,8 @@
   /* ---------------- 题目 ---------------- */
   function publishQuestion(q){
     if(!state.identity || state.identity.role !== "teacher") return Promise.reject(new Error("仅教师可发布题目"));
-    var stem = trim(q.stem).slice(0, 500);
+    /* 题干可含内嵌图片（dataURL），放宽到 40 万字符；纯文本题目仍按 500 字以内使用 */
+    var stem = trim(q.stem).slice(0, 400000);
     if(!stem) return Promise.reject(new Error("题干不能为空"));
     var payload = {
       room: roomOf(),

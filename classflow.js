@@ -66,10 +66,11 @@
     modal: null,
     lastFocus: null,
     toastTimer: null,
-    danmakuOn: false,
+    danmakuOn: true,
     danmakuTimer: null,
     rosterView: {filter:"全部", keyword:""},
     xlsxPromise: null,
+    qImage: "",
     githubToken: "",
     recordRoot: null,
     apiWrite: null,
@@ -86,6 +87,18 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function trim(v){ return String(v == null ? "" : v).trim(); }
+  /* ---- 题干中的图片：`![alt](data:image/...;base64,...)`，渲染为 <img>，导出/文本用 [图片] 占位 ---- */
+  var STEM_IMG_RE = /!\[[^\]]*\]\(data:image\/[a-zA-Z0-9+.-]+;base64,[^)\s]+\)/g;
+  function stemText(stem){ return String(stem == null ? "" : stem).replace(STEM_IMG_RE, "[图片]").replace(/\s+/g, " ").trim(); }
+  function escStem(stem){
+    var raw = String(stem == null ? "" : stem);
+    var parts = raw.split(/(!\[[^\]]*\]\(data:image\/[a-zA-Z0-9+.-]+;base64,[^)\s]+\))/g);
+    return parts.map(function(seg){
+      var m = seg.match(/^!\[([^\]]*)\]\((data:image\/[a-zA-Z0-9+.-]+;base64,[^)\s]+)\)$/);
+      if(m) return '<img class="cf-q-img" alt="' + esc(m[1]) + '" src="' + m[2] + '">';
+      return esc(seg);
+    }).join("");
+  }
   function byId(id){ return document.getElementById(id); }
   function baseHref(){
     try { return decodeURIComponent(location.pathname).indexOf("html教材") > -1 ? "" : "../html教材/"; }
@@ -633,7 +646,7 @@
       '<div class="cf-tools" id="cfTools" hidden>' +
         '<button type="button" class="cf-tool" data-cf="roster"><span class="cf-ico">名</span><span>名单</span></button>' +
         '<button type="button" class="cf-tool" data-cf="live"><span class="cf-ico">互</span><span>互动</span></button>' +
-        '<button type="button" class="cf-tool" data-cf="danmaku" aria-pressed="false"><span class="cf-ico">弹</span><span>弹幕</span></button>' +
+        '<button type="button" class="cf-tool on" data-cf="danmaku" aria-pressed="true"><span class="cf-ico">弹</span><span>弹幕</span></button>' +
         '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button>' +
         '<button type="button" class="cf-tool" data-cf="export" title="上传到线上仓库（GitHub）"><span class="cf-ico">云</span><span>上传</span></button>' +
       '</div>' +
@@ -641,6 +654,7 @@
         '<span class="cf-mark">CF</span><span class="cf-name">ClassFlow</span><span class="cf-arrow" aria-hidden="true">›</span>' +
       '</button>';
     document.body.appendChild(dock);
+    ensureDanmakuLayer();
 
     byId("cfToggle").addEventListener("click", function(){
       var tools = byId("cfTools");
@@ -714,13 +728,19 @@
       if(a === "close") closeModal();
       else if(a === "liveEnter") enterLive();
       else if(a === "liveSwitch"){ cloud().clearIdentity(); stopLiveSync(); closeModal(); openLiveEntry(); }
+      else if(a === "cfQImgClear"){
+        state.qImage = "";
+        var pvq = byId("cfQImgPrev"); if(pvq) pvq.innerHTML = "";
+      }
       else if(a === "livePublish"){
         var stem = byId("cfQStem"), opts = byId("cfQOpts"), ans = byId("cfQAnswer");
-        if(!stem || !stem.value.trim()){ toast("请输入题干", "warn"); return; }
+        var text = stem ? stem.value.trim() : "";
+        if(!text && !state.qImage){ toast("请输入题干，或选择一张题目图片", "warn"); return; }
+        var fullStem = text + (state.qImage ? ((text ? "\n\n" : "") + "![题目图片](" + state.qImage + ")") : "");
         var list = opts.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
         if(list.length < 2){ toast("至少填写两个选项", "warn"); return; }
-        cloud().publishQuestion({stem:stem.value, options:list, answer_index:ans.value}).then(function(){
-          toast("题目已发布给学生端"); stem.value = ""; opts.value = ""; refreshTeacherList();
+        cloud().publishQuestion({stem:fullStem, options:list, answer_index:ans.value}).then(function(){
+          toast("题目已发布给学生端"); stem.value = ""; opts.value = ""; state.qImage = ""; var pv = byId("cfQImgPrev"); if(pv) pv.innerHTML = ""; refreshTeacherList();
         }).catch(function(err){ toast(err.message, "warn"); });
       }
       else if(a === "liveSend") sendLive();
@@ -1297,6 +1317,121 @@
       markSyncOk();
     }).catch(function(err){ markSyncFail(err); });
   }
+  /* ---------------- 题目导入（图片 / 文件） ---------------- */
+  function compressImage(dataUrl, maxW, cb){
+    try {
+      var img = new Image();
+      img.onload = function(){
+        var w = img.width, h = img.height;
+        if(w > maxW){ h = Math.round(h * maxW / w); w = maxW; }
+        try {
+          var c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          c.getContext("2d").drawImage(img, 0, 0, w, h);
+          cb(c.toDataURL("image/jpeg", 0.72));
+        } catch(e){ cb(dataUrl); }
+      };
+      img.onerror = function(){ cb(dataUrl); };
+      img.src = dataUrl;
+    } catch(e){ cb(dataUrl); }
+  }
+  function pickQuestionImage(file){
+    if(!file) return;
+    if(!/^image\//.test(file.type || "")){ toast("请选择图片文件（png / jpg / gif / webp）", "warn"); return; }
+    var reader = new FileReader();
+    reader.onload = function(){
+      compressImage(String(reader.result || ""), 900, function(dataUrl){
+        state.qImage = dataUrl;
+        var pv = byId("cfQImgPrev");
+        if(pv) pv.innerHTML = '<div class="cf-q-img-wrap"><img class="cf-q-img" alt="题目图片预览" src="' + dataUrl + '">' +
+          '<button type="button" class="cf-btn ghost" data-cf-modal="cfQImgClear">移除图片</button></div>';
+        toast("图片已插入题干，发布时随题干一起提交");
+      });
+    };
+    reader.readAsDataURL(file);
+  }
+  function normalizeImportedQ(item){
+    if(!item || typeof item !== "object") return null;
+    var stem = trim(item.stem || item.题干 || item.question || "");
+    if(!stem) return null;
+    var opts = item.options || item.选项 || [];
+    if(typeof opts === "string") opts = opts.split(/[|\n]/);
+    if(!Array.isArray(opts)) opts = [];
+    opts = opts.map(function(x){ return trim(x); }).filter(Boolean).slice(0, 4);
+    var ans = (item.answer_index !== undefined) ? item.answer_index : (item.answer !== undefined ? item.answer : 0);
+    if(typeof ans === "string"){
+      var a = ans.trim().toUpperCase();
+      ans = /^[A-D]$/.test(a) ? "ABCD".indexOf(a) : (parseInt(a, 10) - 1);
+    }
+    ans = parseInt(ans, 10);
+    if(!(ans >= 0 && ans < 4)) ans = 0;
+    if(typeof item.image === "string" && /^data:image\//.test(item.image)){
+      stem = stem + "\n\n![题目图片](" + item.image + ")";
+    }
+    return {stem: stem, options: opts, answer_index: ans};
+  }
+  function parseQuestionsFile(text, filename){
+    var t = String(text || "").replace(/^\uFEFF/, "");
+    var name = String(filename || "").toLowerCase();
+    if(/\.json$/.test(name) || /^\s*[\[{]/.test(t)){
+      var j = JSON.parse(t);
+      var arr = Array.isArray(j) ? j : (j && Array.isArray(j.questions) ? j.questions : []);
+      return arr.map(normalizeImportedQ).filter(Boolean);
+    }
+    var out = [];
+    t.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean).forEach(function(line){
+      var cells;
+      if(line.indexOf("|") > -1) cells = line.split("|");
+      else if(line.indexOf("\t") > -1) cells = line.split("\t");
+      else cells = line.split(",");
+      cells = cells.map(function(c){ return c.trim().replace(/^"|"$/g, ""); });
+      if(cells.length < 3) return;
+      var head = cells[0];
+      if(/^(题干|stem|题目)$/i.test(head)) return;
+      var opts = cells.slice(1, -1).filter(Boolean);
+      if(!head || opts.length < 2) return;
+      var a = String(cells[cells.length - 1] || "").trim().toUpperCase();
+      var idx = /^[A-D]$/.test(a) ? "ABCD".indexOf(a) : (parseInt(a, 10) - 1);
+      if(!(idx >= 0 && idx < 4)) idx = 0;
+      out.push({stem: head, options: opts.slice(0, 4), answer_index: idx});
+    });
+    return out;
+  }
+  function importQuestionsFromFile(file){
+    if(!file) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      var list;
+      try { list = parseQuestionsFile(String(reader.result || ""), file.name); }
+      catch(e){ toast("题目文件解析失败：" + e.message, "warn"); return; }
+      if(!list.length){ toast("没有解析到题目，请检查文件格式", "warn"); return; }
+      if(list.length === 1){
+        var q = list[0];
+        var stem = byId("cfQStem"), opts = byId("cfQOpts"), ans = byId("cfQAnswer");
+        var imgMatch = q.stem.match(/!\[[^\]]*\]\((data:image\/[^)]+)\)/);
+        if(imgMatch){
+          state.qImage = imgMatch[1];
+          var pv = byId("cfQImgPrev");
+          if(pv) pv.innerHTML = '<div class="cf-q-img-wrap"><img class="cf-q-img" alt="题目图片预览" src="' + state.qImage + '">' +
+            '<button type="button" class="cf-btn ghost" data-cf-modal="cfQImgClear">移除图片</button></div>';
+        }
+        if(stem) stem.value = q.stem.replace(/\n\n!\[[^\]]*\]\(data:image\/[^)]+\)$/, "");
+        if(opts) opts.value = q.options.join("\n");
+        if(ans) ans.value = String(q.answer_index);
+        toast("已载入 1 道题，请核对后点「发布题目」");
+        return;
+      }
+      var chain = Promise.resolve(true);
+      list.forEach(function(q){
+        chain = chain.then(function(ok){ return ok ? cloud().publishQuestion(q).then(function(){ return true; }) : false; });
+      });
+      chain.then(function(){
+        toast("已导入并发布 " + list.length + " 道题");
+        refreshTeacherList();
+      }).catch(function(err){ toast("部分题目发布失败：" + err.message, "warn"); refreshTeacherList(); });
+    };
+    reader.readAsText(file, "utf-8");
+  }
   function refreshTeacherList(){
     var m = state.modal;
     if(!m || m.hidden) return;
@@ -1317,7 +1452,7 @@
         state.live.questions = rows || [];
         qbox.innerHTML = rows.length ? rows.slice().reverse().map(function(r){
           var opts = parseOptions(r.options);
-          return '<div class="cf-q-row"><b>#' + r.id + " " + esc(r.stem) + "</b>" +
+          return '<div class="cf-q-row"><b>#' + r.id + " " + escStem(r.stem) + "</b>" +
             '<span class="cf-sub">' + opts.map(function(o, i){ return "ABCD"[i] + ". " + esc(o); }).join(" · ") + "</span>" +
             '<button type="button" class="cf-btn ghost" data-stats="' + r.id + '">答题统计</button>' +
             '<button type="button" class="cf-btn ghost" data-withdraw="' + r.id + '">撤回</button></div>';
@@ -1345,7 +1480,13 @@
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
       '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
       '<h4 class="cf-h4">发布随堂题</h4>' +
-      '<label class="cf-field"><span>题干</span><textarea id="cfQStem" rows="2" maxlength="500" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label>' +
+      '<label class="cf-field"><span>题干（可只发图片，图片会随题干一起发布）</span><textarea id="cfQStem" rows="2" maxlength="4000" placeholder="例如：需求分析阶段的核心产出是什么？"></textarea></label>' +
+      '<div class="cf-q-tools">' +
+        '<label class="cf-btn ghost cf-file-btn">插入图片<input type="file" id="cfQImg" accept="image/*" hidden></label>' +
+        '<label class="cf-btn ghost cf-file-btn">从文件导入题目<input type="file" id="cfQFile" accept=".json,.csv,.txt,.md" hidden></label>' +
+        '<span class="cf-sub">导入支持 JSON（[{stem,options,answer_index}]）或每行「题干|A|B|C|D|答案」</span>' +
+      '</div>' +
+      '<div id="cfQImgPrev"></div>' +
       '<label class="cf-field"><span>选项（每行一个，A/B/C/D）</span><textarea id="cfQOpts" rows="4" placeholder="需求规格说明书&#10;项目计划&#10;测试报告&#10;用户手册"></textarea></label>' +
       '<label class="cf-field"><span>正确答案</span><select id="cfQAnswer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label>' +
       '<button type="button" class="cf-btn" data-cf-modal="livePublish">发布题目</button>' +
@@ -1366,6 +1507,11 @@
         cloud().withdrawQuestion(t.getAttribute("data-withdraw")).then(function(){ toast("题目已撤回"); refreshTeacherList(); }).catch(function(err){ toast(err.message, "warn"); });
       }
       if(t.matches && t.matches("[data-stats]")) showStats(t.getAttribute("data-stats"));
+    });
+    mb.addEventListener("change", function(e){
+      var t = e.target;
+      if(t && t.id === "cfQImg"){ pickQuestionImage(t.files && t.files[0]); t.value = ""; }
+      if(t && t.id === "cfQFile"){ importQuestionsFromFile(t.files && t.files[0]); t.value = ""; }
     });
   }
   /* ---------------- 答题统计（纯函数部分，便于自动化测试） ----------------
@@ -1693,7 +1839,7 @@
         date: new Date().toISOString().slice(0, 10)};
 
       var body = '<div class="cf-dash-head">' +
-        '<div class="cf-dash-q">#' + esc(qid) + "　" + esc(stem) + "</div>" +
+        '<div class="cf-dash-q">#' + esc(qid) + "　" + escStem(stem) + "</div>" +
         '<div class="cf-dash-kpi">' +
           '<span class="cf-kpi"><b>' + (s.answerIndex === null || !s.total ? "—" : pctOf(s.correct, s.total)) + "</b><i>正确率</i></span>" +
           '<span class="cf-kpi"><b>' + s.total + "</b><i>有效作答</i></span>" +
@@ -1782,7 +1928,7 @@
 
     var qs = [["题号", "题干", "正确答案", "有效作答", "答对", "正确率"]];
     o.perQuestion.forEach(function(p){
-      qs.push([p.id, p.stem,
+      qs.push([p.id, stemText(p.stem),
         p.answerIndex === null ? "不可用" : "ABCD".charAt(p.answerIndex),
         p.total, p.correct, p.rate]);
     });
@@ -1793,7 +1939,7 @@
     var dt = [["题号", "题干", "姓名/昵称", "选择", "是否正确"]];
     o.perQuestion.forEach(function(p){
       (p.details || []).forEach(function(d){
-        dt.push([p.id, p.stem, d.name, "ABCD".charAt(d.choice),
+        dt.push([p.id, stemText(p.stem), d.name, "ABCD".charAt(d.choice),
           p.answerIndex === null ? "不可用" : (d.right ? "正确" : "错误")]);
       });
     });
@@ -1952,7 +2098,7 @@
     var key = submitKeyOf(q.id, (liveIdentity() || {}).room);
     var picked = state.live.submitted[key];
     var answered = picked !== undefined;
-    box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + esc(q.stem) + "</div>" +
+    box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + escStem(q.stem) + "</div>" +
       opts.map(function(o, i){
         var cls = "cf-q-opt" + (answered && picked === i ? " picked" : "");
         return '<button type="button" class="' + cls + '" data-answer="' + q.id + ":" + i + '"' +
@@ -1981,9 +2127,20 @@
   }
 
   /* ---------------- 弹幕 ---------------- */
-  function shoot(text){
+  function ensureDanmakuLayer(){
     var layer = byId("cfDanmaku");
-    if(!layer || layer.hidden || !text) return;
+    if(!layer){
+      layer = document.createElement("div");
+      layer.id = "cfDanmaku";
+      layer.className = "cf-danmaku";
+      document.body.appendChild(layer);
+    }
+    return layer;
+  }
+  function shoot(text){
+    if(!text) return;
+    var layer = ensureDanmakuLayer();
+    if(layer.hidden) return;
     var item = document.createElement("span");
     item.className = "cf-danmaku-item";
     item.textContent = text;
@@ -2286,6 +2443,9 @@
   /* 供自动化检查使用 */
   window.ClassFlow = {
     parseText: parseRosterText,
+    stemText: stemText,
+    parseQuestionsFile: parseQuestionsFile,
+    normalizeImportedQ: normalizeImportedQ,
     guessMapping: guessMapping,
     rosterJson: rosterJson,
     getRoster: function(){ return state.roster; },

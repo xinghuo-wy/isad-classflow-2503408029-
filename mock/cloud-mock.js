@@ -134,7 +134,7 @@
   }
   function publishQuestion(q){
     if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可发布题目"));
-    var stem = trim(q && q.stem).slice(0, 500);
+    var stem = trim(q && q.stem).slice(0, 400000);
     if(!stem) return Promise.reject(new Error("题干不能为空"));
     var row = {
       id: nextQuestionId(), room: room(), stem: stem,

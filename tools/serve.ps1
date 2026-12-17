@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 if (-not (Test-Path (Join-Path $Root "demo.html"))) {
   Write-Host "ERROR: demo.html not found under $Root" -ForegroundColor Red
-  Read-Host "Press Enter to exit"
+  Start-Sleep -Seconds 3
   exit 1
 }
 

@@ -333,3 +333,22 @@ node tools/run-tests.js
 - **提示**：已存有旧 mock 数据的浏览器，需在控制台执行 `CFMock.reset()` 或清 `cf_mock_db_v1`，旧的 #101 题才会消失；身份切换无需清数据，点「切换身份」即可。
 
 ---
+
+## 33. 本次提交 feat: 图片题 / 文件导入题目 / 弹幕飘屏 / 静默启动
+
+- **改动文件**：`classflow.js`（`stemText()`、`escStem()`、`ensureDanmakuLayer()`、`pickQuestionImage()`、`compressImage()`、`normalizeImportedQ()`、`parseQuestionsFile()`、`importQuestionsFromFile()`、`nextQuestionId` 相关视图替换）、`style.css`（弹幕胶囊底与层级、`.cf-q-img` / `.cf-q-tools`）、`mock/cloud-mock.js` 与 `classflow-cloud.js`（题干上限 500 → 400000，允许内嵌图片 dataURL）、`tools/hide-run.js`（新增）、`启动演示.cmd`（改静默）、`停止演示.cmd`（新增）、`tools/serve.ps1`（去掉阻塞 `Read-Host`）、`test/suite.js`（新增「题目导入」9 条断言）、`04/05/06/07/00/demo.html/GitHub-Issue-正文.md`。
+- **为什么改**（用户 2026-12-17 反馈）：
+  1. 发布题目只能打字，应支持**图片题**与**从文件导入题目**；
+  2. 学生发弹幕后页面**没有弹幕飘过**；
+  3. 启动脚本的黑色控制台窗口希望**静默**；
+  4. 答题记录截图对应目录**只有 1 个 xlsx**，需核实并在文档写清。
+- **实现要点**：
+  - **图片题**：题干允许 `![题目图片](data:image/…;base64,…)`；选图后 canvas 压到宽 ≤ 900 的 JPEG；学生端 / 教师端列表 / 统计看板渲染为 `<img>`；xlsx 导出用 `stemText()` 换成「[图片]」占位，避免巨单元格。
+  - **文件导入**：JSON（数组或 `{questions:[…]}`）与「题干|A|B|C|D|答案」行格式（也支持逗号/制表符）；单题回填表单，多题顺序发布。
+  - **弹幕飘屏**：根因是弹幕层只在点工具栏「弹幕」后才创建、`z-index` 低于弹窗、白字在浅底看不清。改为 `shoot()` 自动建层、默认开启、`z-index: 9600`、胶囊底衬。
+  - **静默启动**：`启动演示.cmd` 调 `wscript tools/hide-run.js` 隐藏窗口拉起 PowerShell；新增 `停止演示.cmd` 按端口结束进程。
+- **核实**：`答题记录/` 下只有 `答题记录-ISAD.xlsx`（1 个文件，21650 字节）；用 zipfile 读 `xl/workbook.xml` 确认三张表为 `全班总览 / 逐题汇总 / 答题明细`。
+- **验证**：`node --check` 四文件通过；`node tools/run-tests.js` **160 项、失败 0**（新增「题目导入」9 条）；Node 桩环境实跑 mock：`clearIdentity()` 后 `getIdentity()` 为 `null`、`setIdentity('student')` 生效、新题 `id=2`。
+- **结果**：图片题、文件导入、弹幕飘屏、静默启动均已可用；文档与实现保持一致。
+
+---
