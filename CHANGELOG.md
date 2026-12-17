@@ -431,3 +431,12 @@ node tools/run-tests.js
 - **验证**：`node --check` 通过；160 项断言失败 0；保存逻辑按 `answer_index === -1` 区分主观题。
 
 ---
+
+## 41. 本次提交 fix: 回退导致启动失败的自隐藏控制台代码，恢复「启动演示」
+
+- **现象**：双击 `启动演示.cmd` 打不开（服务未启、浏览器未打开）。
+- **根因**：上一提交在 `tools/serve.ps1` 开头用 `Add-Type` 编译 C# 并调用 `ShowWindow(GetConsoleWindow(), 0)` 隐藏控制台，该段在用户机器上导致 PowerShell 异常退出或被安全策略拦截；同时启动命令加了 `/min`。
+- **修复**：删除 `serve.ps1` 的 `Add-Type` 隐藏块；`启动演示.cmd` 恢复为 `start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tools\serve.ps1"`；统一 `.cmd` 为 CRLF、`serve.ps1` 为 UTF-8 BOM + CRLF；新增 `启动演示-诊断.cmd`（保留窗口显示报错）。
+- **验证**：`serve.ps1` 经 `[Parser]::ParseFile` 检查 0 错误；文件编码已确认（BOM + CRLF）。
+
+---
