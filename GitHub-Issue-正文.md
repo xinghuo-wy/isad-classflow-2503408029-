@@ -42,7 +42,7 @@
 
 - `node --check classflow.js / classflow-cloud.js / mock/cloud-mock.js`：三文件通过。
 - `node tools/run-tests.js`：**151 项断言，通过 151，失败 0**（输出见 `05-实施成果/自测结果.md`）。
-- 运行截图 10 张（S1–S8）见 `05-实施成果/截图/`，采集状态见该目录 `README.md`。
+- 运行截图 11 张（S1–S8 + S4b）见 `05-实施成果/截图/`，采集状态见该目录 `README.md`。
 - 归档样品学号已打码：`grep -rc "25034080" data/classroom/` 命中 0。
 
 ## 合规说明

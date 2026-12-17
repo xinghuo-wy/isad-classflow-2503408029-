@@ -10,6 +10,7 @@
 
   var DB_KEY = "cf_mock_db_v1";
   var ID_KEY = "cf_mock_identity_v1";
+  var INITED_KEY = "cf_mock_identity_inited_v1";
   var LATENCY = 60;
   var ctl = {failRate: 0, failNext: 0, calls: 0};
 
@@ -19,7 +20,7 @@
   function seed(){
     var t = nowIso();
     return {
-      seq: 100,
+      seq: 17,
       classroom: {room: "ISAD", date: "2026-12-11", teacher: "丁老师（演示）", status: "open"},
       danmaku: [
         {id: 1, room: "ISAD", content: "老师，这道题的 B 选项是不是有问题？", nickname: "李四", visible: true, created_at: t},
@@ -63,12 +64,22 @@
     try {
       var raw = localStorage.getItem(ID_KEY);
       var obj = raw ? JSON.parse(raw) : null;
-      if(obj && obj.role && obj.nickname) return obj;
+      if(obj && obj.role && obj.nickname){
+        if(!localStorage.getItem(INITED_KEY)) localStorage.setItem(INITED_KEY, "1");
+        return obj;
+      }
     } catch(e){}
-    /* 懒注入：本地验证页默认以教师身份进入，除非显式「切换身份」清空 */
-    var seeded = defaultIdentity();
-    try { localStorage.setItem(ID_KEY, JSON.stringify(seeded)); } catch(e){}
-    return seeded;
+    /* 仅在「首次使用」时给默认教师身份；用户点过「切换身份」后不再自动注入，
+       否则 clearIdentity() 之后立刻又变回教师，永远切不到学生端 */
+    try {
+      if(!localStorage.getItem(INITED_KEY)){
+        var seeded = defaultIdentity();
+        localStorage.setItem(INITED_KEY, "1");
+        localStorage.setItem(ID_KEY, JSON.stringify(seeded));
+        return seeded;
+      }
+    } catch(e){}
+    return null;
   }
   if(!identity()){
     try {
@@ -113,12 +124,20 @@
     save();
     return resp([{id: parseInt(id, 10), visible: false}]);
   }
+  function nextQuestionId(){
+    var max = 0;
+    (db.questions || []).forEach(function(item){
+      var n = parseInt(item.id, 10) || 0;
+      if(n > max) max = n;
+    });
+    return max + 1;
+  }
   function publishQuestion(q){
     if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可发布题目"));
     var stem = trim(q && q.stem).slice(0, 500);
     if(!stem) return Promise.reject(new Error("题干不能为空"));
     var row = {
-      id: ++db.seq, room: room(), stem: stem,
+      id: nextQuestionId(), room: room(), stem: stem,
       options: JSON.stringify((q.options || []).map(function(o){ return trim(o).slice(0, 120); }).filter(Boolean)),
       answer_index: parseInt(q.answer_index, 10) >= 0 ? parseInt(q.answer_index, 10) : 0,
       explanation: trim(q.explanation || "").slice(0, 500),
@@ -197,7 +216,10 @@
     getIdentity: function(){ return identity(); },
     setIdentity: function(role, r, nickname){
       var id = {role: role, room: trim(r) || "ISAD", nickname: trim(nickname) || "同学"};
-      try { localStorage.setItem(ID_KEY, JSON.stringify(id)); } catch(e){}
+      try {
+        localStorage.setItem(ID_KEY, JSON.stringify(id));
+        localStorage.setItem(INITED_KEY, "1");
+      } catch(e){}
       return id;
     },
     clearIdentity: function(){ try { localStorage.removeItem(ID_KEY); } catch(e){} },

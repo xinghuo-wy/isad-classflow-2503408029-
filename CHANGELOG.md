@@ -316,3 +316,20 @@ node tools/run-tests.js
 
 预期：`node --check` 通过，`test/suite.js` 共 151 项断言失败 0（分模块计数以 `05-实施成果/自测结果.md` 的实时输出为准）。
 不装 Node 时，双击 `demo.html` 点「运行自测」执行同一份断言。
+
+## 32. 本次提交 fix: 题目编号从 1 连续、互动可切换学生端；补 S4b 答题记录截图
+
+- **改动文件**：`mock/cloud-mock.js`（`seq` 初始值 100 → 17；新增 `nextQuestionId()`；身份读取加 `INITED_KEY` 首次标记）、`05-实施成果/截图/S4b-答题记录文件.png`（新增）、`05-实施成果/说明.md`、`05-实施成果/截图/README.md`、`00-交付清单.md`、`08-AI交互过程证明.md`、`GitHub-Issue-正文.md`。
+- **问题 1：新发布题目编号从 #101 开始**
+  - 根因：`seed()` 里 `seq: 100`，而 `publishQuestion()` 用 `id: ++db.seq` 取号，第一道新题拿到 101。
+  - 修复：`seq` 改为 17（与种子数据最大 id 对齐）；`publishQuestion()` 改用独立的 `nextQuestionId()`（现有题目最大 id + 1），不再与弹幕/答卷共用序列。已有 #1 时新题为 #2。
+- **问题 2：互动面板点「切换身份」无法切到学生端**
+  - 根因：`clearIdentity()` 清掉身份后，`identity()` 的懒注入逻辑立刻又写入默认教师身份，`openLiveEntry()` 判定“已有身份”直接跳回教师端。
+  - 修复：加 `INITED_KEY` 首次标记——仅首次使用时给默认教师；读过旧身份时补写标记；`setIdentity()` 也写标记；`clearIdentity()` 之后 `identity()` 返回 `null`，正常显示身份表单（可选学生/教师）。
+- **验证**（Node 桩环境模拟 localStorage，实跑 mock）：
+  - 首次身份 `teacher` → `clearIdentity()` 后 `null` → `setIdentity('student',…)` 得到 `student` → 再次清空为 `null`；
+  - 发布题目返回 `id = 2`；`node --check classflow.js / classflow-cloud.js / mock/cloud-mock.js` 通过；`node tools/run-tests.js` 151 项、失败 0。
+- **补充截图**：`S4b-答题记录文件.png`（xlsx「全班总览」工作表：王五/赵六/孙八 100%，张三/李四/钱七 0%），截图总数 10 → 11，同步更新 README 采集状态表、`说明.md` 第七节、交付清单与 Issue 正文。
+- **提示**：已存有旧 mock 数据的浏览器，需在控制台执行 `CFMock.reset()` 或清 `cf_mock_db_v1`，旧的 #101 题才会消失；身份切换无需清数据，点「切换身份」即可。
+
+---
