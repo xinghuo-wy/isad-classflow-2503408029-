@@ -1,13 +1,13 @@
 # 局域网课堂服务器（教室电脑方案）
 
-零依赖，只用 **Node.js 内置模块**（Node 18+，本机为 v22），不用安装任何 npm 包、不用外网。
+零依赖，只用 **Node.js 内置模块**；项目已内置 Windows 64 位 Node 运行时（`server/node/node.exe`，v22.23.4，带 OpenJS Foundation 数字签名，附 `server/node/LICENSE`），**教室电脑不用安装 Node.js**，把整个项目文件夹拷过去即可。不用安装任何 npm 包、不用外网。
 教师电脑启动后，全班（≤100 人）连同一个 Wi-Fi / 校园网，用手机或电脑浏览器访问教师机地址即可实时互动：
 弹幕、随堂题（选择/判断/主观/多选）、答题统计、全班总览、课堂签到（含请假名单、防代签、补签）。
 
 ## 一、启动（教师电脑）
 
-1. 先确认已安装 Node.js（`node -v` 能看到版本号）。
-2. 双击项目根目录的 **`启动课堂服务器.cmd`**（等价于 `node server/classroom-server.js`）。
+1. 无需安装 Node.js：`启动课堂服务器.cmd` 会优先调用项目自带的 `server\node\node.exe`；只有 `server\node\` 文件夹被删掉时，才回退到系统 PATH 里的 `node`（Node 18+），两者都没有时脚本会提示原因并暂停。
+2. 把整个项目文件夹（至少包含 `server/`、`demo.html`、`classflow.js`、`style.css` 及其余页面资源）拷到教室电脑，双击根目录的 **`启动课堂服务器.cmd`**（等价于 `"server\node\node.exe" server\classroom-server.js`）。
 3. 窗口会打印两个地址：
    - 教师本机：`http://localhost:8080/demo.html`（会自动打开）
    - 学生端：`http://<教师机局域网IP>:8080/demo.html`（如 `http://192.168.1.23:8080/demo.html`）
@@ -24,7 +24,8 @@
 | --- | --- |
 | 学生打不开页面 | 确认手机/电脑和教师机在同一 Wi-Fi；校园网常开 **AP 隔离**，设备之间不能互访——改用教师机开热点、或自备路由器、或把服务放到校园服务器 |
 | 一直转圈/提示无法连接 | 教师机防火墙拦了 8080：首次弹窗点允许；或以管理员执行 `netsh advfirewall firewall add rule name="ClassFlow 8080" dir=in action=allow protocol=TCP localport=8080` |
-| 端口被占用 | 设置环境变量换端口：cmd 里 `set PORT=8081` 后再运行 `node server\classroom-server.js`（或新建快捷方式） |
+| 端口被占用 | 设置环境变量换端口：cmd 里先 `set PORT=8081` 再运行 `启动课堂服务器.cmd`（或新建快捷方式）；启动脚本仍优先使用内置 Node |
+| 脚本提示 `Node.js was not found` | 拷贝时漏了 `server\node\` 文件夹，或系统不是 64 位 Windows | 确认 `server\node\node.exe` 存在（约 83MB）；或安装 Node.js 18+ 后重试 |
 | 想清空本堂课数据重新开始 | 在教师端 `demo.html` 点主界面「清理所有交互记录」；或停止服务后删除 `server/classroom-db.json` 再启动 |
 | 多个局域网地址不知道用哪个 | 选与手机同网段的那个（如教室 Wi-Fi 是 `192.168.1.x`，就选 `192.168.1.x` 的地址），可用手机访问验证 |
 

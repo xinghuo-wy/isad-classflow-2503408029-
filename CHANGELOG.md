@@ -633,3 +633,21 @@ node tools/run-tests.js
   - `启动课堂服务器.cmd`（UTF-8 控制台，`chcp 65001`）；`server/README.md` 使用与排错说明。
 - **验证**：启动服务器（端口 18080）实测——demo.html 注入 `cloud-http.js`；经适配层完成教师发布单选/多选、学生取题、单选/多选作答、学生取答案键被拒、弹幕发送/读取、学生发起签到被拒、教师发起签到/学生签到/重复签到被拒、多场次签到、教师补签、`/api/write` 写文件成功且测试文件已清理、`/server/classroom-db.json` 返回 403；`node --check` 通过；187 项断言失败 0。
 - **文档**：`07` §1.1 表与新增 §1.6、`00` 目录树、`.gitignore` 忽略 `server/classroom-db.json`。
+
+---
+
+## 61. 本次提交 feat: 打包 Windows 版 Node 运行时，教室电脑双击即用
+
+- **目标**：教室电脑没有安装 Node.js 时，也能把项目文件夹拷过去直接双击 `启动课堂服务器.cmd` 运行一个班的实时互动，不联网下载、不装环境。
+- **新增文件**：
+  - `server/node/node.exe`：Node.js v22.23.4 Windows x64 运行时（与开发机同版本，87,034,184 字节 ≈ 83MB，带 OpenJS Foundation 有效数字签名）；
+  - `server/node/LICENSE`：Node.js 的 MIT 许可文本。
+- **启动脚本**：`启动课堂服务器.cmd` 改为优先调用 `%~dp0server\node\node.exe`；该文件缺失时才回退到系统 PATH 的 `node`；两者都没有时输出缺失提示并暂停。内置运行时只运行 `classroom-server.js`（仅用 Node 内置模块），不依赖 npm。
+- **访问边界**：课堂服务器的静态文件白名单本就排除 `server/`，实测 `GET /server/node/node.exe` 返回 403，内置的 node.exe 不会通过网页被下载。
+- **验证**：
+  - `server\node\node.exe -v` → `v22.23.4`；单独复制到空目录仍可运行（不依赖同目录 npm/node_modules）；
+  - 用内置 node 启动（`PORT=18080`）：`/api/ping` 返回 `{"ok":true}`，`/demo.html` 已注入 `cloud-http.js`，`/server/node/node.exe` 返回 403；
+  - 经 `启动课堂服务器.cmd` 启动（`PORT=18081`）：`/api/ping` 正常、端口监听正常，停服后无残留进程；
+  - 用内置 node 执行 `tools/run-tests.js`：187 项断言通过 187、失败 0。
+- **文档**：`server/README.md` 第一节与排查表、`07` §1.1 表与 §1.6、`00` 目录树与「怎么验」第 3 步。
+- **说明**：仓库因此增加约 83MB（单文件低于 GitHub 100MB 上限，超过 50MB 会有提示），克隆会比之前慢，属离线即用的代价。
