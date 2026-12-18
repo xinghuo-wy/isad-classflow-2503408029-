@@ -520,6 +520,11 @@
       ok("身份", "选择教师并填写姓名后读取到教师身份", id && id.role === "teacher" && id.nickname === "王老师");
       api.clearIdentity();
       eq("身份", "切换身份清空后回到未选择", api.getIdentity(), null);
+      var CF = window.ClassFlow;
+      ok("身份", "名单姓名匹配：忽略空白（如「 张 三 」匹配「张三」）", !!CF && CF.rosterNameMatch(" 张 三 ", ["张三", "李四"]) === true);
+      ok("身份", "不在名单中的姓名不能进入（返回不匹配）", !!CF && CF.rosterNameMatch("王小明", ["张三", "李四"]) === false);
+      ok("身份", "名单为空时任何姓名都不匹配（学生端不可进入）", !!CF && CF.rosterNameMatch("张三", []) === false);
+      ok("身份", "数据层提供名单读取接口（学生端进入时校验）", typeof api.fetchRosterNames === "function");
     } finally {
       try {
         if(had) localStorage.setItem(KEY, backup);

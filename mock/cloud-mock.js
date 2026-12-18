@@ -318,6 +318,20 @@
     return resp({ok: true, nickname: nm, present: true});
   }
 
+  /* ---------------- 名单（学生端进入校验；mock 与教师名单共用同一浏览器 localStorage） ---------------- */
+  var ROSTER_KEY = "isad_classflow_roster_v1";
+  function fetchRosterNames(){
+    try {
+      var raw = localStorage.getItem(ROSTER_KEY);
+      var d = raw ? JSON.parse(raw) : null;
+      var names = (d && Array.isArray(d.学生) ? d.学生 : []).map(function(x){ return trim(x && x.姓名); }).filter(function(x){ return !!x; });
+      return Promise.resolve({names: names, updated_at: (d && d.更新时间) || ""});
+    } catch(e){ return Promise.resolve({names: [], updated_at: ""}); }
+  }
+  function syncRoster(names){
+    return Promise.resolve({ok: true, count: (names || []).length});
+  }
+
   function poll(task, ms){
     var timer = null, stopped = false;
     function run(){
@@ -359,6 +373,8 @@
     fetchCheckins: fetchCheckins,
     markCheckin: markCheckin,
     getLanInfo: function(){ return Promise.resolve({port: 0, ips: [], urls: []}); },
+    fetchRosterNames: fetchRosterNames,
+    syncRoster: syncRoster,
     poll: poll
   };
 

@@ -171,6 +171,19 @@
     return function(){ stopped = true; clearInterval(timer); };
   }
 
+  /* ---------------- 名单（学生端进入校验） ---------------- */
+  function fetchRosterNames(){
+    return api("GET", "/roster").then(function(d){
+      d = d || {};
+      return {names: Array.isArray(d.names) ? d.names : [], updated_at: d.updated_at || ""};
+    });
+  }
+  function syncRoster(names){
+    var no = requireTeacher("仅教师可同步名单");
+    if(no) return no;
+    return api("POST", "/roster", {names: Array.isArray(names) ? names : []});
+  }
+
   /* 局域网信息：首页「学生访问地址」用，返回 {port, ips, urls} */
   function getLanInfo(){
     return api("GET", "/lan").catch(function(){
@@ -202,6 +215,8 @@
     fetchCheckins: fetchCheckins,
     markCheckin: markCheckin,
     getLanInfo: getLanInfo,
+    fetchRosterNames: fetchRosterNames,
+    syncRoster: syncRoster,
     poll: poll
   };
 

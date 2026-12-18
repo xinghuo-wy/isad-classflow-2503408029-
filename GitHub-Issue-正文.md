@@ -36,12 +36,12 @@
 
 1. 双击 `demo.html`：课堂主页，选择身份进入（本地 mock，右下角悬浮条「互动」）、查看学生访问地址、教材插件（输入网址在教材页上使用互动）、清理所有交互记录。
 2. 若浏览器限制 `file://` 脚本加载，双击 `启动演示.cmd`（Windows，用系统自带 PowerShell 起静态服务并开浏览器）或 `sh 启动演示.sh`（macOS / Linux，需 Python 3）。
-3. 复算断言：`server\node\node.exe tools\run-tests.js`（或 `node tools/run-tests.js`），跑 `test/suite.js` 的 202 项断言（页面自测区已移除）。
+3. 复算断言：`server\node\node.exe tools\run-tests.js`（或 `node tools/run-tests.js`），跑 `test/suite.js` 的 206 项断言（页面自测区已移除）。
 
 ## 当前验证结果
 
 - `node --check classflow.js / classflow-cloud.js / mock/cloud-mock.js`：三文件通过。
-- `node tools/run-tests.js`：**202 项断言，通过 202，失败 0**（输出见 `05-实施成果/自测结果.md`）。
+- `node tools/run-tests.js`：**206 项断言，通过 206，失败 0**（输出见 `05-实施成果/自测结果.md`）。
 - 运行截图 11 张（S1–S8 + S4b）见 `05-实施成果/截图/`，采集状态见该目录 `README.md`。
 - 归档样品学号已打码：`grep -rc "25034080" data/classroom/` 命中 0。
 

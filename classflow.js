@@ -554,6 +554,7 @@
         });
         state.roster.更新时间 = (data && data.更新时间) || new Date().toLocaleString("zh-CN");
         saveLocal();
+        pushRosterToServer(true, true);
         refreshRosterRows();
         if(!silent) toast("已从仓库载入 " + arr.length + " 人");
         return arr.length;
@@ -835,6 +836,7 @@
           state.roster.学生 = [];
           state.roster.更新时间 = "";
           saveLocal();
+          pushRosterToServer(true);
           closeModal();
           toast("名单已清空");
         }
@@ -1052,6 +1054,7 @@
     state.roster.学生 = list;
     state.roster.更新时间 = new Date().toLocaleString("zh-CN");
     saveLocal();
+    pushRosterToServer(true);
     var json = rosterJson();
     /* 每次导入名单后，由教师确认本节课请假人员，再进入导入完成页 */
     openLeavePicker({mode: "import", res: res, json: json});
@@ -1288,12 +1291,13 @@
     if(id){ openLivePanel(); return; }
     var body =
       '<p class="cf-sub">请选择身份进入课堂：学生可发弹幕、答题、签到；教师可发布题目、管理签到与留档（需教师口令）。同一课堂号内学生弹幕与答题实时汇聚到教师端（约 2 秒同步）；身份仅保存在本机浏览器，可随时点「切换身份」重选。</p>' +
+      '<p class="cf-sub"><b>学生须输入教师导入名单中的姓名才能进入</b>（姓名不在名单中会被拒绝；名单由教师端导入后自动同步到课堂服务器）。</p>' +
       '<label class="cf-field"><span>身份</span><select id="cfLiveRole">' +
         '<option value="student">学生（发弹幕 / 答题 / 签到）</option>' +
         '<option value="teacher">教师（发布题目 / 管理弹幕 / 签到）</option>' +
       '</select></label>' +
       '<label class="cf-field"><span>课堂号</span><input id="cfLiveRoom" type="text" maxlength="24" value="' + esc(cloud().config.defaultRoom) + '" placeholder="ISAD"></label>' +
-      '<label class="cf-field"><span>昵称 / 姓名</span><input id="cfLiveName" type="text" maxlength="40" placeholder="例如：张三"></label>' +
+      '<label class="cf-field"><span id="cfLiveNameLabel">姓名（须与名单一致）</span><input id="cfLiveName" type="text" maxlength="40" placeholder="请输入名单中的姓名，例如：张三" autocomplete="off"></label>' +
       '<div id="cfTeacherGate" hidden><label class="cf-field"><span>教师口令</span><input id="cfTeacherCode" type="password" autocomplete="off" placeholder="教师演示口令"></label>' +
       '<p class="cf-sub">教师口令默认 <code>' + DEFAULT_TEACHER_CODE + '</code>，可由教师自行修改；仅用于本机切换演示角色，不写入云端、不作安全鉴权。</p></div>';
     var foot =
@@ -1301,20 +1305,111 @@
       '<button type="button" class="cf-btn" data-cf-modal="liveEnter">进入课堂</button>';
     openModal("选择身份进入课堂", body, foot);
     var role = byId("cfLiveRole");
-    role.addEventListener("change", function(){ byId("cfTeacherGate").hidden = role.value !== "teacher"; });
+    var nameLabel = byId("cfLiveNameLabel");
+    var nameInput = byId("cfLiveName");
+    function syncRoleFields(){
+      var isTeacher = role.value === "teacher";
+      byId("cfTeacherGate").hidden = !isTeacher;
+      if(nameLabel) nameLabel.textContent = isTeacher ? "教师姓名 / 昵称" : "姓名（须与名单一致）";
+      if(nameInput) nameInput.placeholder = isTeacher ? "例如：王老师" : "请输入名单中的姓名，例如：张三";
+    }
+    role.addEventListener("change", syncRoleFields);
+    syncRoleFields();
+  }
+  /* 姓名比对：去掉所有空白（含首尾与全角空格）后全等 */
+  function rosterNameMatch(name, names){
+    var target = String(name == null ? "" : name).replace(/[\s\u3000]+/g, "");
+    if(!target) return false;
+    var list = names || [];
+    for(var i = 0; i < list.length; i++){
+      if(String(list[i] == null ? "" : list[i]).replace(/[\s\u3000]+/g, "") === target) return true;
+    }
+    return false;
+  }
+  /* 本机名单里的姓名列表 */
+  function rosterNames(){
+    return (state.roster.学生 || []).map(function(x){ return trim(x && x.姓名); }).filter(function(x){ return !!x; });
+  }
+  /* 把教师本机名单同步到课堂服务器（学生端进入时据此校验姓名）；force=true 时允许推送空名单（清空名单） */
+  var rosterSyncWarned = false;
+  function pushRosterToServer(force, quiet){
+    if(!hasCloud() || typeof cloud().syncRoster !== "function") return Promise.resolve(false);
+    var names = rosterNames();
+    if(!force && !names.length) return Promise.resolve(false);
+    return cloud().syncRoster(names).then(function(){
+      rosterSyncWarned = false;
+      return true;
+    }).catch(function(err){
+      if(!quiet && !rosterSyncWarned){
+        rosterSyncWarned = true;
+        toast("名单同步到课堂服务器失败：" + ((err && err.message) || "请确认服务器已更新并重启"), "warn");
+      }
+      return false;
+    });
+  }
+  /* 读取用于进入校验的名单：优先课堂服务器（学生端设备没有本机名单），数据层不支持时退回本机名单 */
+  function fetchRosterForEntry(){
+    if(hasCloud() && typeof cloud().fetchRosterNames === "function"){
+      return cloud().fetchRosterNames().then(function(res){
+        return (res && Array.isArray(res.names)) ? res.names : [];
+      });
+    }
+    return Promise.resolve(rosterNames());
   }
   function enterLive(){
     var role = byId("cfLiveRole").value;
     var room = byId("cfLiveRoom").value.trim();
     var name = byId("cfLiveName").value.trim();
-    if(!name){ toast("请输入昵称", "warn"); return; }
-    if(role === "teacher" && !verifyTeacherCode(byId("cfTeacherCode").value)){
-      toast("教师口令不正确", "warn"); return;
+    if(!name){ toast("请输入姓名", "warn"); return; }
+    if(role === "teacher"){
+      if(!verifyTeacherCode(byId("cfTeacherCode").value)){
+        toast("教师口令不正确", "warn"); return;
+      }
+      finishEnterLive(role, room, name);
+      return;
     }
+    /* 学生端：必须输入名单上有的名字才能进入 */
+    var btn = document.querySelector('[data-cf-modal="liveEnter"]');
+    if(btn && btn.disabled) return;
+    if(btn){ btn.disabled = true; btn.textContent = "正在核对名单…"; }
+    function restore(){
+      if(btn){ btn.disabled = false; btn.textContent = "进入课堂"; }
+    }
+    fetchRosterForEntry().then(function(names){
+      restore();
+      if(!names.length){
+        toast("教师尚未导入名单，暂不能以学生身份进入，请等老师导入名单后再试", "warn");
+        return;
+      }
+      if(!rosterNameMatch(name, names)){
+        toast("姓名「" + name + "」不在名单中，请核对后重新输入", "warn");
+        return;
+      }
+      finishEnterLive(role, room, name);
+    }).catch(function(err){
+      restore();
+      toast("无法读取名单：" + ((err && err.message) || "请稍后重试"), "warn");
+    });
+  }
+  function finishEnterLive(role, room, name){
     cloud().setIdentity(role, room, name);
     startLiveSync();
     openLivePanel();
     toast("已进入课堂：" + (room || cloud().config.defaultRoom));
+  }
+  /* 页面已有学生身份时复核一次名单（防止旧身份绕过）；名单为空或姓名不在名单中则退回身份选择 */
+  function validateExistingStudent(){
+    var id = liveIdentity();
+    if(!id || id.role !== "student" || !hasCloud() || typeof cloud().fetchRosterNames !== "function") return;
+    fetchRosterForEntry().then(function(names){
+      var cur = liveIdentity();
+      if(!cur || cur.role !== "student") return;
+      if(names.length && rosterNameMatch(cur.nickname, names)) return;
+      cloud().clearIdentity();
+      stopLiveSync();
+      toast(names.length ? "当前姓名不在名单中，请重新输入" : "教师尚未导入名单，请等老师导入后再进入", "warn");
+      openLiveEntry();
+    }).catch(function(){});
   }
   function stopLiveSync(){
     if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
@@ -1347,7 +1442,11 @@
       state.live.cStop = cloud().poll(function(){ return pullCheckin(id); });
     }
     /* 教师在线期间持续统计有效弹幕：每 2 秒增量拉取，无需打开面板或手动点「统计」 */
-    if(id.role === "teacher") startDanmakuStatsTimer();
+    if(id.role === "teacher"){
+      startDanmakuStatsTimer();
+      /* 教师进入课堂时把本机名单同步到课堂服务器（学生端进入时据此核对姓名） */
+      pushRosterToServer(false, true);
+    }
   }
   function liveStatus(text, degraded, withRetry){
     var el = byId("cfLiveStatus");
@@ -3687,7 +3786,7 @@
     apiAvailable(true);
     initDock();
     if(cloud() && cloud().getIdentity()){
-      cloud().ready().then(startLiveSync).catch(function(){});
+      cloud().ready().then(function(){ startLiveSync(); validateExistingStudent(); }).catch(function(){});
     } else if(cloud() && typeof cloud().getIdentity === "function"){
       /* 首次进入不预置教师身份：打开页面即弹出身份选择，由用户选学生 / 教师（取消后仍可点「互动」再选） */
       openLiveEntry();
@@ -3749,6 +3848,7 @@
     openLive: function(){ if(liveIdentity()) openLivePanel(); else openLiveEntry(); },
     switchIdentity: function(){ if(!hasCloud()) return; cloud().clearIdentity(); stopLiveSync(); openLiveEntry(); },
     danmakuEffectiveStats: danmakuEffectiveStats,
+    rosterNameMatch: rosterNameMatch,
     takeFresh: takeFresh
   };
 })();

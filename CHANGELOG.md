@@ -762,3 +762,20 @@ node tools/run-tests.js
 - **验证**：`node --check classflow.js` 通过；202 项断言通过；无头 Chrome（服务器模式 18087）实测：无 `cfDmStatScope` 控件、面板渲染 2 个区块，m=5、n=3 下张三/李四/王五发「选B」、赵六发「不会」→ 两块均为「共 4 条 · 4 人发言 · 3 人有效 · 有效弹幕合计 3」；点击保存 toast 显示两个路径，磁盘生成上述两个文件（核对表名与标题分别为单日 / 总计）；测试数据已还原，仅删除本次测试生成的两个文件。
 - **文档**：`04` §3.3、`05` 说明「六·补」与「八」、`06` D-21 验证段、`07` §1.5 演示功能清单、`server/README.md` 同步；交付物目录已同步。
 
+---
+
+## 71. 本次提交 feat: 学生端进入须输入名单上的姓名
+
+- **为什么**：此前学生端只要求填任意昵称即可进入课堂，未与教师导入的名单关联；老师要求「进入学生端时必须输入名单上有的名字才能进入」。
+- **服务器**（`server/classroom-server.js`）：db 新增 `roster: {names: [], updated_at: ""}`（读取旧 db 自动补齐）；新增 `GET /api/roster`（返回姓名列表与更新时间）与 `POST /api/roster`（`needTeacher`，去重去空后保存）。
+- **数据层**：`cloud-http.js` 新增 `fetchRosterNames()` / `syncRoster(names)`（教师请求带 `X-CF-Role`）；`mock/cloud-mock.js` 新增同名方法（读取本机 `isad_classflow_roster_v1` 名单姓名，`syncRoster` 为空操作，同浏览器共用）。
+- **业务**（`classflow.js`）：
+  - `rosterNameMatch(name, names)`：去除所有空白后全等比对；`fetchRosterForEntry()` 优先取服务器名单；
+  - `enterLive()`：学生身份改为异步校验，名单为空提示「教师尚未导入名单，暂不能以学生身份进入」，姓名不在名单提示「姓名「X」不在名单中，请核对后重新输入」，均不写入身份、不进入面板；通过后才 `setIdentity` → `startLiveSync` → `openLivePanel`；按钮在校验期间禁用并显示「正在核对名单…」；
+  - 教师端 `pushRosterToServer()` 在进入教师身份（`startLiveSync`）、导入名单（`confirmImport`）、清空名单、从仓库读取名单时同步姓名列表；清空名单推送空数组；
+  - 页面已有学生身份时 `validateExistingStudent()` 加载后复核，不符合或名单为空则清除身份并重新弹出身份选择；
+  - 身份弹窗新增说明与动态标签/占位符（学生「姓名（须与名单一致）」，教师「教师姓名 / 昵称」）；导出 `ClassFlow.rosterNameMatch`。
+- **测试**：`test/suite.js`「身份」模块新增 4 条断言（忽略空白匹配、不在名单不匹配、空名单不匹配、数据层提供 `fetchRosterNames`），总数 202 → 206，全部通过；`tools/run-tests.js` 身份模块说明同步。
+- **端到端验证**（无头 Chrome，服务器模式 18089）：教师本机名单（张三 / 李四 / 王五）在进入教师身份后自动同步，`GET /api/roster` 返回 3 个姓名；学生端输入「王小明」被拒且身份为空；输入「张三」进入成功；学生身份 `POST /api/roster` 返回「仅教师可执行该操作」；教师清空服务器名单后学生进入被拒并提示尚未导入名单。测试数据库已还原。
+- **文档**：`04` §3.2 状态表与 §3.3 新增学生端进入校验段、`05` 说明「六·补」新增行、`06` 缺陷 D-22、`07` §1.6 访问 / 共享数据 / 接口、`server/README.md` 启动步骤、数据文件、安全边界，断言数 206 同步（`00`、`04`、`05` 说明与截图 README、`06`、`07`、`GitHub-Issue-正文.md`）；交付物目录已同步。
+

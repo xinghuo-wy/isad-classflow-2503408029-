@@ -36,7 +36,8 @@ function emptyDb(){
     questions: [],
     answers: [],
     checkins: [],
-    checkinState: {date: "", session: 1, active: false, openedAt: null, closedAt: null}
+    checkinState: {date: "", session: 1, active: false, openedAt: null, closedAt: null},
+    roster: {names: [], updated_at: ""}
   };
 }
 var db = emptyDb();
@@ -53,6 +54,9 @@ if(!Array.isArray(db.checkins)) db.checkins = [];
 if(!db.checkinState || typeof db.checkinState !== "object") db.checkinState = {date: "", session: 1, active: false, openedAt: null, closedAt: null};
 if(!(db.checkinState.session >= 1)) db.checkinState.session = 1;
 if(!(db.seq >= 0)) db.seq = 0;
+if(!db.roster || typeof db.roster !== "object") db.roster = {names: [], updated_at: ""};
+if(!Array.isArray(db.roster.names)) db.roster.names = [];
+db.roster.names = db.roster.names.map(function(n){ return trim(n); }).filter(function(n, i, arr){ return !!n && arr.indexOf(n) === i; });
 
 function save(){
   try {
@@ -346,6 +350,24 @@ api["POST /api/write"] = function(req, body){
 };
 
 /* --- 管理：清理所有交互记录（弹幕 / 题目 / 答卷 / 签到） --- */
+/* --- 名单（学生端进入校验；教师端导入名单后同步，清除名单时推送空数组） --- */
+api["GET /api/roster"] = function(){
+  return {names: db.roster.names.slice(), updated_at: db.roster.updated_at || ""};
+};
+api["POST /api/roster"] = function(req, body){
+  needTeacher(req);
+  var list = [], seen = {};
+  (Array.isArray(body && body.names) ? body.names : []).forEach(function(n){
+    var s = trim(n);
+    if(!s || seen[s]) return;
+    seen[s] = true;
+    list.push(s);
+  });
+  db.roster = {names: list, updated_at: nowIso()};
+  save();
+  return {ok: true, count: list.length, updated_at: db.roster.updated_at};
+};
+
 api["POST /api/admin/clear"] = function(req){
   needTeacher(req);
   db.seq = 0;
