@@ -1656,7 +1656,10 @@
     if(qbox){
       cloud().fetchQuestions(0).then(function(rows){
         state.live.questions = rows || [];
-        qbox.innerHTML = rows.length ? rows.slice().reverse().map(function(r){
+        var qDesc = (rows || []).slice().sort(function(a, b){
+          return (parseInt(b.id, 10) || 0) - (parseInt(a.id, 10) || 0);
+        });
+        qbox.innerHTML = qDesc.length ? qDesc.map(function(r){
           var opts = parseOptions(r.options);
           return '<div class="cf-q-row"><b>#' + r.id + " " + escStem(r.stem) + "</b>" +
             '<span class="cf-sub">' + (opts.length ? opts.map(function(o, i){ return "ABCD"[i] + ". " + esc(o); }).join(" · ") : "主观题（无选项）") + "</span>" +
@@ -2469,7 +2472,7 @@
       '<button type="button" class="cf-btn" data-cf-modal="liveSend">发送弹幕</button>' +
       '<h4 class="cf-h4">已发布题目（可上下滑动查看）</h4>' +
       '<div id="cfLiveQuestions" class="cf-stu-questions"><div class="cf-empty">等待教师发布题目…</div></div>' +
-      '<p class="cf-sub">已发布题目按顺序列出，可上下滑动查看并逐题作答；弹幕与题目每 2 秒自动同步，无需刷新页面。</p>';
+      '<p class="cf-sub">已发布题目按从新到旧排列，可上下滑动查看并逐题作答；弹幕与题目每 2 秒自动同步，无需刷新页面。</p>';
     openModal("课堂互动 · 学生端", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
     state.live.stuQuestions = [];
     state.live.multiPicks = {};
@@ -2519,7 +2522,8 @@
     var list = state.live.stuQuestions || (state.live.stuQuestions = []);
     for(var i = 0; i < list.length; i++){ if(String(list[i].id) === String(q.id)){ list[i] = q; return; } }
     list.push(q);
-    list.sort(function(a, b){ return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0); });
+    /* 从新到旧：题号大的排在前面 */
+    list.sort(function(a, b){ return (parseInt(b.id, 10) || 0) - (parseInt(a.id, 10) || 0); });
   }
   function loadStudentQuestions(){
     if(!hasCloud()) return;
@@ -2587,7 +2591,8 @@
       return;
     }
     box.innerHTML = list.map(studentQuestionCard).join("");
-    box.scrollTop = scrollBottom ? box.scrollHeight : keepTop;
+    /* 有新题到达时回到顶部，直接看到最新一题；否则保持原滚动位置 */
+    box.scrollTop = scrollBottom ? 0 : keepTop;
   }
   function onStudentQuestionClick(e){
     var t = e.target;
