@@ -2437,11 +2437,11 @@
      规则：以 m 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；同一时段内，
      「不同学生」发送「内容相同」的弹幕达到 n 人及以上时，发送该内容的每位学生
      有效弹幕数 +1（同一时段同一内容每人只 +1；已隐藏的弹幕不计）。
-     范围：总弹幕统计（全部日期）或某一天（按本地日期过滤）。
+     范围：某一天（按本地日期过滤，默认今天）。
      教师身份在线期间（startLiveSync → stopLiveSync）每 2 秒增量拉取新弹幕并重算，
-     打开统计面板即见最新结果；修改 m / n / 范围 / 日期立即重算。
-     保存为 Excel：弹幕记录/总弹幕统计.xlsx 或 弹幕记录/<YYYY年M月D日>弹幕统计.xlsx。 */
-  var danmakuStats = {room: "", m: 5, n: 3, scope: "day", date: "", rows: [], at: "", total: 0,
+     打开统计面板即见最新结果；修改 m / n / 日期立即重算。
+     保存为 Excel：弹幕记录/<YYYY年M月D日>弹幕统计.xlsx（不带序号）。 */
+  var danmakuStats = {room: "", m: 5, n: 3, date: "", rows: [], at: "", total: 0,
     items: [], byId: {}, lastId: 0, inited: false, timer: null};
 
   /* 纯函数：rows 为弹幕数组（nickname / content / created_at / visible），m 分钟、n 名不同学生。
@@ -2493,9 +2493,8 @@
     if(isNaN(d.getTime())) return "";
     return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
   }
-  /* 统计文件名：总弹幕统计.xlsx 或 <YYYY年M月D日>弹幕统计.xlsx（不带序号） */
-  function danmakuStatsFileName(scope, dateStr){
-    if(scope === "all") return "总弹幕统计.xlsx";
+  /* 统计文件名：<YYYY年M月D日>弹幕统计.xlsx（不带序号） */
+  function danmakuStatsFileName(dateStr){
     return cnDate(dateStr || todayKey()) + "弹幕统计.xlsx";
   }
 
@@ -2543,13 +2542,12 @@
     danmakuStats.items.push(r);
     if(id > danmakuStats.lastId) danmakuStats.lastId = id;
   }
-  function danmakuStatsScopeRows(){
-    if(danmakuStats.scope === "all") return danmakuStats.items;
+  function danmakuStatsDateRows(){
     var d = danmakuStats.date || todayKey();
     return danmakuStats.items.filter(function(r){ return dateKeyOf(r && r.created_at) === d; });
   }
   function recomputeDanmakuStats(){
-    var rows = danmakuStatsScopeRows();
+    var rows = danmakuStatsDateRows();
     danmakuStats.rows = danmakuEffectiveStats(rows, danmakuStats.m, danmakuStats.n);
     danmakuStats.total = rows.filter(function(r){ return r && r.visible !== false; }).length;
     danmakuStats.at = new Date().toISOString();
@@ -2598,15 +2596,13 @@
   }
 
   /* 弹幕统计 Excel：单表（标题 / 规则 / 范围与时间 / 发言人数 / 明细：序号、姓名、有效弹幕数、弹幕总数） */
-  function buildDanmakuXlsx(XLSX, room, m, n, list, at, scope, dateStr){
+  function buildDanmakuXlsx(XLSX, room, m, n, list, at, dateStr){
     var wb = XLSX.utils.book_new();
-    var scopeLabel = (scope === "all") ? "总弹幕统计（全部日期）" : (cnDate(dateStr || todayKey()) + " 单日");
-    var title = (scope === "all") ? ("弹幕统计 · 总弹幕统计（全部日期）· 课堂 " + room)
-      : ("弹幕统计 · " + cnDate(dateStr || todayKey()) + " · 课堂 " + room);
+    var dayLabel = cnDate(dateStr || todayKey());
     var rows = [
-      [title],
-      ["规则：以 " + m + " 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；同一时段内发送内容相同弹幕的不同学生达到 " + n + " 人及以上时，发送该内容的每位学生有效弹幕数 +1（同一时段同一内容每人只 +1；已隐藏弹幕不计）"],
-      ["统计范围", scopeLabel, "统计时间", fmtDateTime(at)],
+      ["弹幕统计 · " + dayLabel + " · 课堂 " + room],
+      ["规则：以 " + m + " 分钟为一个时段（从当日第一条弹幕起连续切分）；同一时段内发送内容相同弹幕的不同学生达到 " + n + " 人及以上时，发送该内容的每位学生有效弹幕数 +1（同一时段同一内容每人只 +1；已隐藏弹幕不计）"],
+      ["统计日期", dayLabel, "统计时间", fmtDateTime(at)],
       ["发言人数", (list || []).length],
       [],
       ["序号", "姓名", "有效弹幕数", "弹幕总数"]
@@ -2627,8 +2623,7 @@
     var list = danmakuStats.rows || [];
     var people = list.filter(function(x){ return x.valid > 0; }).length;
     var validSum = list.reduce(function(s, x){ return s + x.valid; }, 0);
-    var scopeTxt = (danmakuStats.scope === "all") ? "总弹幕统计（全部日期）" : (cnDate(danmakuStats.date || todayKey()) + "（单日）");
-    var html = '<p class="cf-sub">范围：' + esc(scopeTxt) + ' · 共 ' + danmakuStats.total + ' 条弹幕 · ' + list.length +
+    var html = '<p class="cf-sub">统计日期：' + esc(cnDate(danmakuStats.date || todayKey())) + ' · 共 ' + danmakuStats.total + ' 条弹幕 · ' + list.length +
       ' 人发言 · ' + people + ' 人有效 · 有效弹幕合计 ' + validSum + '（每 ' + danmakuStats.m +
       ' 分钟时段内 ≥ ' + danmakuStats.n + ' 名不同学生发送相同内容，参与该内容者各 +1）</p>';
     if(!list.length){
@@ -2647,16 +2642,10 @@
     var room = id.room || (state.live && state.live.room) || "ISAD";
     danmakuStats.room = room;
     if(!danmakuStats.date) danmakuStats.date = todayKey();
-    if(danmakuStats.scope !== "all") danmakuStats.scope = "day";
-    var isAll = danmakuStats.scope === "all";
     var body =
-      '<p class="cf-sub">规则：以 <b>m</b> 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；同一时段内，<b>不同学生发送内容相同的弹幕</b>达到 <b>n</b> 人及以上时，发送该内容的每位学生有效弹幕数 <b>+1</b>（同一时段同一内容每人只 +1；已隐藏的弹幕不计）。每 2 秒自动更新，修改参数 / 范围 / 日期立即重算；保存为 Excel：单日为 <span class="mono">弹幕记录/&lt;日期&gt;弹幕统计.xlsx</span>，总计为 <span class="mono">弹幕记录/总弹幕统计.xlsx</span>。</p>' +
+      '<p class="cf-sub">规则：以 <b>m</b> 分钟为一个时段（从当日第一条弹幕起连续切分）；同一时段内，<b>不同学生发送内容相同的弹幕</b>达到 <b>n</b> 人及以上时，发送该内容的每位学生有效弹幕数 <b>+1</b>（同一时段同一内容每人只 +1；已隐藏的弹幕不计）。每 2 秒自动更新，修改参数 / 日期立即重算；保存为 Excel：<span class="mono">弹幕记录/&lt;日期&gt;弹幕统计.xlsx</span>。</p>' +
       '<div class="cf-dmstat-set">' +
-        '<label>统计范围<select id="cfDmStatScope">' +
-          '<option value="day"' + (isAll ? "" : " selected") + '>某一天</option>' +
-          '<option value="all"' + (isAll ? " selected" : "") + '>总弹幕统计（全部日期）</option>' +
-        '</select></label>' +
-        '<label id="cfDmStatDateWrap"' + (isAll ? " hidden" : "") + '>日期<input type="date" id="cfDmStatDate" value="' + esc(danmakuStats.date) + '"></label>' +
+        '<label>日期<input type="date" id="cfDmStatDate" value="' + esc(danmakuStats.date) + '"></label>' +
         '<label>时段 m（分钟）<input type="number" id="cfDmStatM" min="1" max="120" step="1" value="' + danmakuStats.m + '"></label>' +
         '<label>至少 n 名不同学生<input type="number" id="cfDmStatN" min="1" max="50" step="1" value="' + danmakuStats.n + '"></label>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="dmStatsSave">保存到弹幕记录</button>' +
@@ -2675,13 +2664,7 @@
     var mEl = byId("cfDmStatM"), nEl = byId("cfDmStatN");
     if(mEl) mEl.addEventListener("input", onParam);
     if(nEl) nEl.addEventListener("input", onParam);
-    var scopeEl = byId("cfDmStatScope"), dateEl = byId("cfDmStatDate"), dateWrap = byId("cfDmStatDateWrap");
-    if(scopeEl) scopeEl.addEventListener("change", function(){
-      danmakuStats.scope = scopeEl.value === "all" ? "all" : "day";
-      if(dateWrap) dateWrap.hidden = danmakuStats.scope !== "day";
-      if(danmakuStats.scope === "day" && dateEl && dateEl.value) danmakuStats.date = dateEl.value;
-      recomputeDanmakuStats();
-    });
+    var dateEl = byId("cfDmStatDate");
     if(dateEl) dateEl.addEventListener("change", function(){
       danmakuStats.date = dateEl.value || todayKey();
       recomputeDanmakuStats();
@@ -2696,17 +2679,16 @@
     var p = readDmStatParams();
     danmakuStats.m = p.m; danmakuStats.n = p.n;
     if(!danmakuStats.inited){ toast("弹幕统计尚未就绪，请稍候再试", "warn"); return; }
-    if(danmakuStats.scope !== "all" && !danmakuStats.date) danmakuStats.date = todayKey();
+    if(!danmakuStats.date) danmakuStats.date = todayKey();
     recomputeDanmakuStats();
     var room = (liveIdentity() || {}).room || danmakuStats.room || "ISAD";
-    var scope = danmakuStats.scope === "all" ? "all" : "day";
-    var dateStr = scope === "day" ? danmakuStats.date : "";
-    var fileName = danmakuStatsFileName(scope, dateStr);
+    var dateStr = danmakuStats.date;
+    var fileName = danmakuStatsFileName(dateStr);
     var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
     ready.then(function(ok){
       if(!ok){ openSaveHelp("弹幕记录"); return; }
       return loadXlsxLib().then(function(XLSX){
-        var b64 = buildDanmakuXlsx(XLSX, room, danmakuStats.m, danmakuStats.n, danmakuStats.rows, danmakuStats.at, scope, dateStr);
+        var b64 = buildDanmakuXlsx(XLSX, room, danmakuStats.m, danmakuStats.n, danmakuStats.rows, danmakuStats.at, dateStr);
         var files = {};
         files[fileName] = {__b64: b64};
         return writeRecords(RECORD_DIR.danmaku, files).then(function(res){
