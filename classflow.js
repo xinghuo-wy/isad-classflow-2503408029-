@@ -77,7 +77,8 @@
     apiWrite: null,
     live: {dmStop:null, qStop:null, cStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
       running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiPicks:{}, stuQuestions:[], subjDrafts:{}},
-    checkin: {active:false, date:"", openedAt:null, records:[]}
+    checkin: {active:false, date:"", openedAt:null, records:[]},
+    leavePicker: null
   };
 
   function cloud(){ return window.ClassFlowCloud || null; }
@@ -806,6 +807,9 @@
       else if(a === "checkinStop") stopCheckin();
       else if(a === "checkinSave") saveCheckinToFolder();
       else if(a === "checkinDo") doStudentCheckin();
+      else if(a === "leavePick") openLeavePicker({mode:"adjust"});
+      else if(a === "leaveConfirm") confirmLeaveSelection(false);
+      else if(a === "leaveSkip") confirmLeaveSelection(true);
       else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -1047,7 +1051,8 @@
     state.roster.更新时间 = new Date().toLocaleString("zh-CN");
     saveLocal();
     var json = rosterJson();
-    showImportSuccess(res, json);
+    /* 每次导入名单后，由教师确认本节课请假人员，再进入导入完成页 */
+    openLeavePicker({mode: "import", res: res, json: json});
   }
   function showImportSuccess(res, json){
     var m = state.modal;
@@ -1078,6 +1083,87 @@
       '<button type="button" class="cf-btn ghost" data-cf-modal="roster">查看全班名单</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     wireFoot();
+  }
+
+  /* ---------------- 请假人员选择（导入名单后必经；也可在签到面板调整） ---------------- */
+  /* 纯函数：按勾选索引把对应学生置为「请假」，其余原「请假」恢复为「正常」 */
+  function applyLeaveToRoster(list, idxSet){
+    (list || []).forEach(function(st, i){
+      if(idxSet && idxSet[String(i)]) st.状态 = "请假";
+      else if(trim(st.状态) === "请假") st.状态 = "正常";
+    });
+    return list;
+  }
+  function openLeavePicker(opts){
+    opts = opts || {};
+    var list = state.roster.学生 || [];
+    if(!list.length){ toast("名单为空，无法设置请假人员", "warn"); return; }
+    var rows = list.map(function(st, i){
+      var checked = trim(st.状态) === "请假";
+      var hay = [st.学号, st.姓名, st.专业].join(" ").toLowerCase();
+      return '<label class="cf-leave-item' + (checked ? " on" : "") + '" data-hay="' + esc(hay) + '">' +
+        '<input type="checkbox" data-leave-idx="' + i + '"' + (checked ? " checked" : "") + '>' +
+        '<span><b>' + esc(st.姓名 || "（未填姓名）") + '</b> <em>' + esc(st.学号 || "—") + '</em> <em>' + esc(st.专业 || "") + '</em>' +
+        (trim(st.备注) ? ' <span class="cf-sub">备注：' + esc(st.备注) + '</span>' : '') +
+        '</span></label>';
+    }).join("");
+    var body =
+      '<p class="cf-sub">请勾选本节课<strong>请假</strong>的学生；不勾选即视为全部正常。取消勾选后保存会恢复为「正常」。</p>' +
+      '<div class="cf-toolbar"><input id="cfLeaveSearch" class="cf-search" type="search" placeholder="搜索学号 / 姓名 / 专业" aria-label="搜索名单"></div>' +
+      '<div id="cfLeaveList" class="cf-leave-list">' + rows + '</div>' +
+      '<p class="cf-sub" id="cfLeaveCount"></p>';
+    var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="leaveConfirm">确定</button>' +
+      (opts.mode === "import"
+        ? '<button type="button" class="cf-btn ghost" data-cf-modal="leaveSkip">全部正常，跳过</button>'
+        : '<button type="button" class="cf-btn ghost" data-cf-modal="checkinOpen">返回签到</button>') +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    state.leavePicker = {mode: opts.mode || "adjust", res: opts.res || null, json: opts.json || null};
+    openModal(opts.mode === "import" ? "选择请假人员（导入后必选）" : "设置请假名单", body, foot);
+    var mb = state.modal.querySelector(".cf-modal-body");
+    function refreshCount(){
+      var n = mb.querySelectorAll("[data-leave-idx]:checked").length;
+      var el = byId("cfLeaveCount");
+      if(el) el.textContent = "已勾选请假 " + n + " 人 / 名单共 " + list.length + " 人";
+    }
+    mb.addEventListener("input", function(e){
+      if(e.target && e.target.id === "cfLeaveSearch"){
+        var kw = e.target.value.trim().toLowerCase();
+        Array.prototype.forEach.call(mb.querySelectorAll(".cf-leave-item"), function(it){
+          it.hidden = !!kw && it.getAttribute("data-hay").indexOf(kw) < 0;
+        });
+      }
+    });
+    mb.addEventListener("change", function(e){
+      if(e.target && e.target.hasAttribute("data-leave-idx")){
+        var lab = e.target.closest ? e.target.closest(".cf-leave-item") : null;
+        if(lab) lab.classList.toggle("on", e.target.checked);
+        refreshCount();
+      }
+    });
+    refreshCount();
+  }
+  function confirmLeaveSelection(skip){
+    var payload = state.leavePicker || {mode: "adjust", res: null, json: null};
+    var mb = state.modal && state.modal.querySelector(".cf-modal-body");
+    var set = {};
+    if(!skip && mb){
+      Array.prototype.forEach.call(mb.querySelectorAll("[data-leave-idx]"), function(cb){
+        if(cb.checked) set[cb.getAttribute("data-leave-idx")] = true;
+      });
+    }
+    applyLeaveToRoster(state.roster.学生 || [], set);
+    state.roster.更新时间 = new Date().toLocaleString("zh-CN");
+    saveLocal();
+    var n = Object.keys(set).length;
+    state.leavePicker = null;
+    if(payload.mode === "import" && payload.res){
+      toast(skip ? "已设为全部正常" : ("已记录请假人员：" + n + " 人"));
+      showImportSuccess(payload.res, payload.json);
+    } else {
+      toast(skip ? "已设为全部正常" : ("请假名单已更新：" + n + " 人"));
+      openCheckinPanel();
+    }
   }
 
   /* ---------------- 全班名单与考勤状态 ---------------- */
@@ -2791,6 +2877,7 @@
     var foot =
       '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="leavePick">设置请假名单</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("课堂签到", body, foot);
@@ -2858,6 +2945,7 @@
           ? '<button type="button" class="cf-btn danger" data-cf-modal="checkinStop">结束签到</button>'
           : '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>') +
         '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="leavePick">设置请假名单</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     }
@@ -3220,6 +3308,7 @@
     buildRecordsXlsx: buildRecordsXlsx,
     buildSubjectiveXlsx: buildSubjectiveXlsx,
     checkinSummary: checkinSummary,
+    applyLeaveToRoster: applyLeaveToRoster,
     checkinAoa: checkinAoa,
     buildCheckinXlsx: buildCheckinXlsx,
     cnDate: cnDate,

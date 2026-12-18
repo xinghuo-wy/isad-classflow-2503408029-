@@ -634,3 +634,11 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 .cf-checkin-sec-title{font-size:13px;font-weight:700;margin-bottom:6px;color:#12586b}
 .cf-checkin-list{display:flex;flex-wrap:wrap;gap:6px}
 .cf-checkin-item{font-size:12.5px;background:#f2f7f8;border-radius:6px;padding:3px 9px;line-height:1.5}
+
+/* ---------- 选择请假人员 ---------- */
+.cf-leave-list{display:flex;flex-direction:column;gap:4px;max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff}
+.cf-leave-item{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:13px}
+.cf-leave-item:hover{background:#f2faf8}
+.cf-leave-item.on{background:#eaf6f3}
+.cf-leave-item input{width:16px;height:16px;accent-color:var(--teal);flex:none}
+.cf-leave-item em{font-style:normal;color:#5b6b73;font-size:12px;margin-left:6px}
