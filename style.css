@@ -652,3 +652,6 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 .cf-dmstat-set label{display:flex;align-items:center;gap:6px;white-space:nowrap}
 .cf-dmstat-set input[type=number]{width:70px;border:1px solid #cfdde0;border-radius:8px;padding:5px 8px;font-size:13px;color:#17323b;background:#fff}
 .cf-dmstat-set input[type=number]:focus{outline:none;border-color:#3FA796;box-shadow:0 0 0 3px rgba(63,167,150,.16)}
+
+/* 有效弹幕统计：实时状态文字 */
+.cf-dmstat-live{font-size:12px;color:#7a8b92;white-space:nowrap}

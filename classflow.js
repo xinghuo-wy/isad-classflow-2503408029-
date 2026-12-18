@@ -829,7 +829,6 @@
       else if(a === "reload") loadFromRepo(false).catch(function(){});
       else if(a === "rebind") toggleRecordRoot();
       else if(a === "dmStats") openDanmakuStatsPanel();
-      else if(a === "dmStatsRun") runDanmakuStats();
       else if(a === "dmStatsSave") saveDanmakuStats();
       else if(a === "clear"){
         if(confirm("确定清空本机名单吗？仓库中的 JSON 文件不会被删除。")){
@@ -1321,6 +1320,7 @@
     if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
     if(state.live.qStop){ state.live.qStop(); state.live.qStop = null; }
     if(state.live.cStop){ state.live.cStop(); state.live.cStop = null; }
+    stopDanmakuStatsTimer();
     state.live.running = false;
     state.live.room = "";
   }
@@ -1346,6 +1346,8 @@
     if(typeof cloud().getCheckinState === "function"){
       state.live.cStop = cloud().poll(function(){ return pullCheckin(id); });
     }
+    /* 教师在线期间持续统计有效弹幕：每 2 秒增量拉取，无需打开面板或手动点「统计」 */
+    if(id.role === "teacher") startDanmakuStatsTimer();
   }
   function liveStatus(text, degraded, withRetry){
     var el = byId("cfLiveStatus");
@@ -1743,7 +1745,14 @@
     mb.addEventListener("click", function(e){
       var t = e.target;
       if(t.matches && t.matches("[data-hide]")){
-        cloud().hideDanmaku(t.getAttribute("data-hide")).then(function(){ toast("已隐藏该弹幕"); refreshTeacherList(); }).catch(function(err){ toast(err.message, "warn"); });
+        var hideId = t.getAttribute("data-hide");
+        cloud().hideDanmaku(hideId).then(function(){
+          toast("已隐藏该弹幕");
+          var hid = parseInt(hideId, 10);
+          danmakuStats.items.forEach(function(r){ if(parseInt(r && r.id, 10) === hid) r.visible = false; });
+          recomputeDanmakuStats();
+          refreshTeacherList();
+        }).catch(function(err){ toast(err.message, "warn"); });
       }
       if(t.matches && t.matches("[data-withdraw]")){
         cloud().withdrawQuestion(t.getAttribute("data-withdraw")).then(function(){ toast("题目已撤回"); refreshTeacherList(); }).catch(function(err){ toast(err.message, "warn"); });
@@ -2424,11 +2433,15 @@
       return {questions: qs, answers: r[2] || []};
     });
   }
-  /* ================= 有效弹幕统计 =================
+  /* ================= 有效弹幕统计（实时统计） =================
      规则：同一位学生（按昵称）在任意 m 分钟滑动窗口内发送的弹幕达到 n 条及以上时，
      该窗口内的弹幕计为「有效弹幕」；按学生统计有效弹幕数（已隐藏的弹幕不计）。
-     统计结果可保存为 Excel（弹幕记录/有效弹幕统计-<课堂号>.xlsx）。 */
-  var danmakuStats = {room: "", m: 5, n: 3, rows: [], at: "", total: 0};
+     教师身份在线期间（startLiveSync → stopLiveSync）每 2 秒增量拉取新弹幕并重算，
+     打开统计面板即见最新结果；修改 m / n 立即重算。
+     保存为 Excel：弹幕记录/<YYYY年M月D日>有效弹幕统计<1,2…>.xlsx（同一天多次保存递增编号）。 */
+  var DM_STATS_SEQ_KEY = "cf_dmstat_save_seq_v1";
+  var danmakuStats = {room: "", m: 5, n: 3, rows: [], at: "", total: 0,
+    items: [], byId: {}, lastId: 0, inited: false, timer: null};
 
   /* 纯函数：rows 为弹幕数组（nickname / created_at / visible），m 分钟、n 条。
      返回 [{name, valid, total}]，按有效弹幕数降序（相同则按弹幕总数降序、姓名升序）。 */
@@ -2467,7 +2480,23 @@
     return out;
   }
 
-  /* 拉取全部弹幕（fetchDanmaku 单次最多 100 条，按 id 递增循环取完） */
+  /* 统计文件名：日期 + 有效弹幕统计 + 序号，如 2026年12月18日有效弹幕统计1.xlsx */
+  function danmakuStatsFileName(dateStr, seq){
+    return cnDate(dateStr) + "有效弹幕统计" + (parseInt(seq, 10) || 1) + ".xlsx";
+  }
+  function nextDanmakuStatsSeq(dateStr){
+    try {
+      var raw = localStorage.getItem(DM_STATS_SEQ_KEY);
+      var o = raw ? JSON.parse(raw) : null;
+      if(o && o.date === dateStr && parseInt(o.seq, 10) >= 1) return parseInt(o.seq, 10) + 1;
+    } catch(e){}
+    return 1;
+  }
+  function bumpDanmakuStatsSeq(dateStr, seq){
+    try { localStorage.setItem(DM_STATS_SEQ_KEY, JSON.stringify({date: dateStr, seq: seq})); } catch(e){}
+  }
+
+  /* 全量拉取弹幕（fetchDanmaku 单次最多 100 条，按 id 递增循环取完） */
   function fetchAllDanmaku(){
     if(!hasCloud() || typeof cloud().fetchDanmaku !== "function") return Promise.reject(new Error("当前数据层不支持弹幕读取"));
     var out = [], since = 0, guard = 0;
@@ -2484,6 +2513,72 @@
       });
     }
     return step();
+  }
+  /* 增量拉取（since 之后的弹幕，单次最多 100 条，满 100 继续） */
+  function fetchDanmakuAfter(since){
+    if(!hasCloud() || typeof cloud().fetchDanmaku !== "function") return Promise.reject(new Error("当前数据层不支持弹幕读取"));
+    var out = [], cur = parseInt(since, 10) || 0, guard = 0;
+    function step(){
+      return cloud().fetchDanmaku(cur, 100).then(function(rows){
+        rows = rows || [];
+        rows.forEach(function(r){
+          out.push(r);
+          var id = parseInt(r && r.id, 10);
+          if(id > cur) cur = id;
+        });
+        if(rows.length >= 100 && ++guard < 20) return step();
+        return out;
+      });
+    }
+    return step();
+  }
+  function addDanmakuStatItem(r){
+    if(!r) return;
+    var id = parseInt(r && r.id, 10);
+    if(isNaN(id) || danmakuStats.byId[id]) return;
+    danmakuStats.byId[id] = true;
+    danmakuStats.items.push(r);
+    if(id > danmakuStats.lastId) danmakuStats.lastId = id;
+  }
+  function recomputeDanmakuStats(){
+    danmakuStats.rows = danmakuEffectiveStats(danmakuStats.items, danmakuStats.m, danmakuStats.n);
+    danmakuStats.total = danmakuStats.items.filter(function(r){ return r && r.visible !== false; }).length;
+    danmakuStats.at = new Date().toISOString();
+    renderDanmakuStatsBody();
+  }
+  /* 刷新统计缓存：full=true 或首次 → 全量；否则只拉 since 之后的新弹幕。
+     教师在线期间每 2 秒调用一次，面板即使没打开统计也在持续更新。 */
+  function refreshDanmakuStats(full){
+    if(!hasCloud() || typeof cloud().fetchDanmaku !== "function") return Promise.resolve(false);
+    var job;
+    if(full || !danmakuStats.inited){
+      job = fetchAllDanmaku().then(function(rows){
+        danmakuStats.items = []; danmakuStats.byId = {}; danmakuStats.lastId = 0;
+        (rows || []).forEach(addDanmakuStatItem);
+      });
+    } else {
+      job = fetchDanmakuAfter(danmakuStats.lastId).then(function(rows){
+        (rows || []).forEach(addDanmakuStatItem);
+      });
+    }
+    return job.then(function(){
+      danmakuStats.inited = true;
+      recomputeDanmakuStats();
+      return true;
+    }).catch(function(){ return false; });
+  }
+  function startDanmakuStatsTimer(){
+    stopDanmakuStatsTimer();
+    if(!hasCloud() || typeof cloud().fetchDanmaku !== "function") return;
+    refreshDanmakuStats(false);
+    danmakuStats.timer = setInterval(function(){
+      var id = liveIdentity();
+      if(!id || id.role !== "teacher"){ stopDanmakuStatsTimer(); return; }
+      refreshDanmakuStats(false);
+    }, 2000);
+  }
+  function stopDanmakuStatsTimer(){
+    if(danmakuStats.timer){ clearInterval(danmakuStats.timer); danmakuStats.timer = null; }
   }
 
   function readDmStatParams(){
@@ -2511,68 +2606,76 @@
     return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
   }
 
+  function renderDanmakuStatsBody(){
+    var box = byId("cfDmStatBody");
+    if(!box) return;
+    var live = byId("cfDmStatLive");
+    if(live) live.textContent = danmakuStats.inited ? ("实时统计中 · 更新于 " + fmtClock(danmakuStats.at)) : "正在读取弹幕…";
+    var list = danmakuStats.rows || [];
+    var people = list.filter(function(x){ return x.valid > 0; }).length;
+    var validSum = list.reduce(function(s, x){ return s + x.valid; }, 0);
+    var html = '<p class="cf-sub">共 ' + danmakuStats.total + ' 条弹幕 · ' + list.length + ' 人发言 · ' + people +
+      ' 人有效 · 有效弹幕合计 ' + validSum + ' 条（任意 ' + danmakuStats.m + ' 分钟内 ≥ ' + danmakuStats.n + ' 条）</p>';
+    if(!list.length){
+      html += '<div class="cf-empty">暂无弹幕</div>';
+    } else {
+      html += '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>序号</th><th>姓名</th><th>有效弹幕数</th><th>弹幕总数</th></tr></thead><tbody>' +
+        list.map(function(x, i){
+          return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td><b>' + x.valid + '</b></td><td>' + x.total + '</td></tr>';
+        }).join("") + '</tbody></table></div>';
+    }
+    box.innerHTML = html;
+  }
+
   function openDanmakuStatsPanel(){
     var id = liveIdentity() || {};
     var room = id.room || (state.live && state.live.room) || "ISAD";
     danmakuStats.room = room;
     var body =
-      '<p class="cf-sub">规则：同一位学生在任意 <b>m</b> 分钟内发送的弹幕达到 <b>n</b> 条及以上时，该时间段内的弹幕计为有效弹幕，按学生姓名统计有效弹幕数（已隐藏的弹幕不计）。统计结果可保存为 Excel 到项目内「弹幕记录/」。</p>' +
+      '<p class="cf-sub">实时统计：同一位学生在任意 <b>m</b> 分钟内发送的弹幕达到 <b>n</b> 条及以上时，该时间段内的弹幕计为有效弹幕（已隐藏的弹幕不计）。每 2 秒自动更新，修改 m / n 立即重算；保存为 Excel（同一天多次保存自动编号 1、2…）。</p>' +
       '<div class="cf-dmstat-set">' +
         '<label>时间窗口 m（分钟）<input type="number" id="cfDmStatM" min="1" max="120" step="1" value="' + danmakuStats.m + '"></label>' +
         '<label>最少条数 n（条）<input type="number" id="cfDmStatN" min="1" max="50" step="1" value="' + danmakuStats.n + '"></label>' +
-        '<button type="button" class="cf-btn" data-cf-modal="dmStatsRun">统计</button>' +
         '<button type="button" class="cf-btn ghost" data-cf-modal="dmStatsSave">保存到弹幕记录</button>' +
+        '<span class="cf-dmstat-live" id="cfDmStatLive">' + (danmakuStats.inited ? ("实时统计中 · 更新于 " + fmtClock(danmakuStats.at)) : "正在读取弹幕…") + '</span>' +
       '</div>' +
-      '<div id="cfDmStatBody"><div class="cf-empty">点「统计」查看每位学生的有效弹幕数（默认 m=5 分钟、n=3 条）</div></div>';
+      '<div id="cfDmStatBody"></div>';
     var foot =
       '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
     openModal("有效弹幕统计", body, foot);
-  }
-
-  function runDanmakuStats(){
-    var box = byId("cfDmStatBody");
-    if(!box) return;
-    var p = readDmStatParams();
-    danmakuStats.m = p.m; danmakuStats.n = p.n; danmakuStats.at = ""; danmakuStats.rows = [];
-    box.innerHTML = '<div class="cf-empty">正在汇总弹幕…</div>';
-    fetchAllDanmaku().then(function(rows){
-      var list = danmakuEffectiveStats(rows, p.m, p.n);
-      danmakuStats.rows = list;
-      danmakuStats.total = (rows || []).length;
-      danmakuStats.at = new Date().toISOString();
-      var people = list.filter(function(x){ return x.valid > 0; }).length;
-      var validSum = list.reduce(function(s, x){ return s + x.valid; }, 0);
-      var html = '<p class="cf-sub">共 ' + (rows || []).length + ' 条弹幕 · ' + list.length + ' 人发言 · ' + people +
-        ' 人有效 · 有效弹幕合计 ' + validSum + ' 条（任意 ' + p.m + ' 分钟内 ≥ ' + p.n + ' 条）</p>';
-      if(!list.length){
-        html += '<div class="cf-empty">暂无弹幕</div>';
-      } else {
-        html += '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>序号</th><th>姓名</th><th>有效弹幕数</th><th>弹幕总数</th></tr></thead><tbody>' +
-          list.map(function(x, i){
-            return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td><b>' + x.valid + '</b></td><td>' + x.total + '</td></tr>';
-          }).join("") + '</tbody></table></div>';
-      }
-      box.innerHTML = html;
-    }).catch(function(err){
-      box.innerHTML = '<div class="cf-empty">读取弹幕失败：' + esc((err && err.message) || "未知错误") + '</div>';
-    });
+    function onParam(){
+      var p = readDmStatParams();
+      danmakuStats.m = p.m; danmakuStats.n = p.n;
+      recomputeDanmakuStats();
+    }
+    var mEl = byId("cfDmStatM"), nEl = byId("cfDmStatN");
+    if(mEl) mEl.addEventListener("input", onParam);
+    if(nEl) nEl.addEventListener("input", onParam);
+    renderDanmakuStatsBody();
+    refreshDanmakuStats(false);
+    var me = liveIdentity();
+    if(me && me.role === "teacher" && !danmakuStats.timer) startDanmakuStatsTimer();
   }
 
   function saveDanmakuStats(){
-    if(!danmakuStats.at){ toast("请先点「统计」", "warn"); return; }
     var p = readDmStatParams();
-    if(p.m !== danmakuStats.m || p.n !== danmakuStats.n){ toast("参数已修改，请先重新点「统计」", "warn"); return; }
+    danmakuStats.m = p.m; danmakuStats.n = p.n;
+    if(!danmakuStats.inited){ toast("弹幕统计尚未就绪，请稍候再试", "warn"); return; }
+    recomputeDanmakuStats();
     var room = (liveIdentity() || {}).room || danmakuStats.room || "ISAD";
+    var today = todayKey();
+    var seq = nextDanmakuStatsSeq(today);
+    var fileName = danmakuStatsFileName(today, seq);
     var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
     ready.then(function(ok){
       if(!ok){ openSaveHelp("弹幕记录"); return; }
       return loadXlsxLib().then(function(XLSX){
         var b64 = buildDanmakuXlsx(XLSX, room, danmakuStats.m, danmakuStats.n, danmakuStats.rows, danmakuStats.at);
-        var fileName = "有效弹幕统计-" + room + ".xlsx";
         var files = {};
         files[fileName] = {__b64: b64};
         return writeRecords(RECORD_DIR.danmaku, files).then(function(res){
+          bumpDanmakuStatsSeq(today, seq);
           var validSum = danmakuStats.rows.reduce(function(s, x){ return s + x.valid; }, 0);
           toast("已保存 " + res.target + "/" + fileName + "（" + danmakuStats.rows.length + " 人 · 有效弹幕 " + validSum + " 条）");
         });
@@ -2901,6 +3004,7 @@
     state.live.multiPicks = {}; state.live.stuQuestions = []; state.live.subjDrafts = {};
     state.live.fails = 0; state.live.room = "";
     danmakuStats.at = ""; danmakuStats.rows = []; danmakuStats.total = 0;
+    danmakuStats.items = []; danmakuStats.byId = {}; danmakuStats.lastId = 0; danmakuStats.inited = false;
     state.checkin = {active:false, date:"", session:1, openedAt:null, records:[]};
     var qbox = byId("cfLiveQuestions");
     if(qbox) qbox.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
