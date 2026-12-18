@@ -2851,26 +2851,61 @@
     }));
     return {overview: overview, signed: sheetSigned, leave: sheetLeave, absent: sheetAbsent};
   }
-  /* 签到记录 CSV（UTF-8 带 BOM，Excel / WPS 直接打开）：单文件一张表，从上到下依次为
-     基本信息与统计 → 签到名单 → 请假名单 → 未签到名单，打开即可看到具体名单。 */
-  function checkinCsv(sum, room, date){
+  /* 签到记录 HTML 单文件：浏览器直接打开（不经过 Excel，学号/时间不会被转成科学计数或 ########），
+     顶部统计，其下直接展示签到名单、请假名单、未签到名单三张表。 */
+  function checkinHtml(sum, room, date, session){
     var a = checkinAoa(sum, room, date);
-    var lines = [];
-    function row(arr){ return (arr || []).map(csvCell).join(","); }
-    lines.push(row([cnDate(date) + "签到记录", "课堂 " + room]));
-    a.overview.slice(1).forEach(function(r){ lines.push(row(r)); });
-    a.signed.forEach(function(r, i){
-      if(i === 0) lines.push("");
-      if(i === 0) lines.push("签到名单（" + Math.max(0, a.signed.length - 1) + " 人）");
-      lines.push(row(r));
-    });
-    lines.push("");
-    lines.push("请假名单（" + Math.max(0, a.leave.length - 1) + " 人）");
-    a.leave.forEach(function(r){ lines.push(row(r)); });
-    lines.push("");
-    lines.push("未签到名单（" + Math.max(0, a.absent.length - 1) + " 人）");
-    a.absent.forEach(function(r){ lines.push(row(r)); });
-    return lines.join("\r\n") + "\r\n";
+    function tableHtml(rows){
+      if(!rows || rows.length < 2) return '<p class="empty">（暂无）</p>';
+      var head = "<tr>" + rows[0].map(function(h){ return "<th>" + esc(h) + "</th>"; }).join("") + "</tr>";
+      var body = rows.slice(1).map(function(r){
+        return "<tr>" + r.map(function(c){ return "<td>" + esc(c === "" || c == null ? "—" : c) + "</td>"; }).join("") + "</tr>";
+      }).join("");
+      return "<table><thead>" + head + "</thead><tbody>" + body + "</tbody></table>";
+    }
+    var title = cnDate(date) + "签到记录" + (session ? "（第 " + session + " 次）" : "");
+    var s0 = sum || {};
+    return [
+      "<!DOCTYPE html>",
+      '<html lang="zh-CN"><head><meta charset="utf-8">',
+      "<title>" + esc(title) + "</title>",
+      "<style>",
+      'body{font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;color:#20343c;background:#f5f8f9;margin:0;padding:28px}',
+      ".wrap{max-width:920px;margin:0 auto;background:#fff;border:1px solid #dbe7ea;border-radius:12px;padding:26px 30px;box-shadow:0 8px 24px rgba(15,60,70,.08)}",
+      "h1{font-size:22px;margin:0 0 6px;color:#0e2f3a}",
+      ".sub{color:#5b6b73;font-size:13px;margin:0 0 16px}",
+      ".kpis{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 20px}",
+      ".kpi{flex:1 1 110px;border:1px solid #dbe7ea;border-radius:8px;padding:8px 12px;background:#f7fafb}",
+      ".kpi b{display:block;font-size:20px;color:#0f6b5e}",
+      ".kpi i{font-style:normal;font-size:12px;color:#5b6b73}",
+      "h2{font-size:16px;margin:22px 0 8px;padding-left:10px;border-left:4px solid #2b8a7a;color:#12586b}",
+      "h2 span{font-size:12.5px;color:#5b6b73;font-weight:400;margin-left:6px}",
+      "table{width:100%;border-collapse:collapse;font-size:13.5px}",
+      "th,td{border:1px solid #dbe7ea;padding:6px 10px;text-align:left}",
+      "th{background:#eef5f6;color:#12586b;font-weight:600}",
+      "tbody tr:nth-child(even){background:#fafcfc}",
+      ".empty{color:#7b8b93;font-size:13px;margin:4px 0 8px}",
+      ".foot{margin-top:22px;font-size:12px;color:#7b8b93}",
+      "@media print{body{background:#fff;padding:0}.wrap{border:0;box-shadow:none;padding:0}}",
+      "</style></head><body><div class=\"wrap\">",
+      "<h1>" + esc(title) + "</h1>",
+      '<p class="sub">课堂 ' + esc(room) + " · 生成时间 " + esc(fmtDateTime(new Date().toISOString())) + "</p>",
+      '<div class="kpis">' +
+        '<div class="kpi"><b>' + s0.total + "</b><i>应到</i></div>" +
+        '<div class="kpi"><b>' + s0.signedCount + "</b><i>已签到</i></div>" +
+        '<div class="kpi"><b>' + s0.leaveCount + "</b><i>请假</i></div>" +
+        '<div class="kpi"><b>' + s0.absentCount + "</b><i>未签到</i></div>" +
+        '<div class="kpi"><b>' + esc(s0.rate) + "</b><i>签到率</i></div>" +
+      "</div>",
+      "<h2>签到名单<span>" + Math.max(0, a.signed.length - 1) + " 人</span></h2>",
+      tableHtml(a.signed),
+      "<h2>请假名单<span>" + Math.max(0, a.leave.length - 1) + " 人</span></h2>",
+      tableHtml(a.leave),
+      "<h2>未签到名单<span>" + Math.max(0, a.absent.length - 1) + " 人</span></h2>",
+      tableHtml(a.absent),
+      '<p class="foot">说明：补签记录在备注列标注「教师补签」；不在名单内的签到昵称标注「不在名单」。</p>',
+      "</div></body></html>"
+    ].join("\n");
   }
   /* 一台设备（同一浏览器）同一场次只能为一名学生签到：防止一人切换身份替多人代签。
      局限：清缓存 / 无痕 / 换设备可绕过，彻底解决需账号认证或现场核对；教师可在名单中补签/撤销。 */
@@ -2916,11 +2951,11 @@
       if(!ok){ openSaveHelp("签到记录"); return; }
       return cloud().fetchCheckins(date, session).then(function(recs){
         var sum = checkinSummary(state.roster.学生 || [], recs || [], date);
-        /* 同一天多次课用场次号区分：2026年12月18日签到记录1.csv / …2.csv；
-           单文件一张表，直接显示签到名单、请假名单、未签到名单。 */
-        var fileName = cnDate(date) + "签到记录" + session + ".csv";
+        /* 同一天多次课用场次号区分：2026年12月18日签到记录1.html / …2.html；
+           HTML 单文件用浏览器直接打开，三份名单与统计一屏可见。 */
+        var fileName = cnDate(date) + "签到记录" + session + ".html";
         var files = {};
-        files[fileName] = "\ufeff" + checkinCsv(sum, room, date);
+        files[fileName] = "\ufeff" + checkinHtml(sum, room, date, session);
         return writeRecords(RECORD_DIR.checkin, files).then(function(res){
           toast("已保存 " + res.target + "/" + fileName + "（签到 " + sum.signedCount + " · 请假 " + sum.leaveCount + " · 未签到 " + sum.absentCount + "）");
         });
@@ -2934,7 +2969,7 @@
     var body =
       '<div id="cfCheckinState" class="cf-live-status">签到状态加载中…</div>' +
       '<div id="cfCheckinBody"><div class="cf-empty">加载签到数据…</div></div>' +
-      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」。同一天可多次课：每次发起签到开启一个新场次（第 1、2… 次），新场次不继承上一次的签到状态，同一场次每名学生只记一次。同一浏览器每场次只能为一名学生签到，切换身份代签会被拒绝；个别情况可由教师在下方名单中点「补签 / 撤销」（补签记录会标注「教师补签」）。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」，文件名带场次号（如 2026年12月18日签到记录1.csv），文件内直接列出签到、请假、未签到三份名单。</p>';
+      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」。同一天可多次课：每次发起签到开启一个新场次（第 1、2… 次），新场次不继承上一次的签到状态，同一场次每名学生只记一次。同一浏览器每场次只能为一名学生签到，切换身份代签会被拒绝；个别情况可由教师在下方名单中点「补签 / 撤销」（补签记录会标注「教师补签」）。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」，文件名带场次号（如 2026年12月18日签到记录1.html），双击用浏览器打开即可直接看到签到、请假、未签到三份名单。</p>';
     var foot =
       '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
@@ -3392,7 +3427,7 @@
     checkinSummary: checkinSummary,
     applyLeaveToRoster: applyLeaveToRoster,
     checkinAoa: checkinAoa,
-    checkinCsv: checkinCsv,
+    checkinHtml: checkinHtml,
     cnDate: cnDate,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,

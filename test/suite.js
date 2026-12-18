@@ -493,9 +493,10 @@
     ], "2026-12-18");
     ok("签到", "教师补签在名单备注中标明", sumM.signed.some(function(x){ return x.name === "张三" && x.remark.indexOf("教师补签") > -1; }));
     eq("签到", "xlsx 签到名单备注含「教师补签」", CF.checkinAoa(sumM, "ISAD", "2026-12-18").signed[1][4], "教师补签");
-    var csv = CF.checkinCsv(sum, "ISAD", "2026-12-18");
-    ok("签到", "CSV 同时包含三份名单标题", csv.indexOf("签到名单（3 人）") > -1 && csv.indexOf("请假名单（1 人）") > -1 && csv.indexOf("未签到名单（1 人）") > -1);
-    ok("签到", "CSV 含具体姓名行", csv.indexOf("1,李四,2503408002,病假") > -1 && csv.indexOf("1,赵六,2503408004") > -1);
+    var htmlDoc = CF.checkinHtml(sum, "ISAD", "2026-12-18", 1);
+    ok("签到", "HTML 同时包含三份名单标题", htmlDoc.indexOf("签到名单") > -1 && htmlDoc.indexOf("请假名单") > -1 && htmlDoc.indexOf("未签到名单") > -1);
+    ok("签到", "HTML 含具体姓名与学号（不转科学计数）", htmlDoc.indexOf("李四") > -1 && htmlDoc.indexOf("2503408002") > -1 && htmlDoc.indexOf("赵六") > -1);
+    ok("签到", "HTML 含日期、场次与签到率", htmlDoc.indexOf("2026年12月18日") > -1 && htmlDoc.indexOf("第 1 次") > -1 && htmlDoc.indexOf("50%") > -1);
   }
 
   function run(){

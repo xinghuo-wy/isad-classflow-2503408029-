@@ -45,7 +45,7 @@
 <main class="wrap">
   <h1>ClassFlow 演示与自测</h1>
   <p class="lead">《信息系统分析与设计》期末上机 · 2503408029 王宇<br>
-  本页是<b>唯一入口</b>：功能验证、186 项自测、演示清单都在这一个页面里。不需要安装 Node、Python 或数据库，双击即可打开；
+  本页是<b>唯一入口</b>：功能验证、187 项自测、演示清单都在这一个页面里。不需要安装 Node、Python 或数据库，双击即可打开；
   需要「写入固定文件夹」时再由 <span class="mono">启动演示.cmd</span>（静默后台启动，停止用 <span class="mono">停止演示.cmd</span>） / <span class="mono">sh 启动演示.sh</span> 起本地服务。</p>
 
   <div class="env" id="env">正在检测运行环境…</div>
@@ -62,7 +62,7 @@
 
   <div class="diag" id="diag">运行自检加载中…</div>
 
-  <h2>二、自测（186 项断言）</h2>
+  <h2>二、自测（187 项断言）</h2>
   <p class="hint">断言源只有一份 <span class="mono">test/suite.js</span>，本页在浏览器里直接运行；
   命令行 <span class="mono">node tools/run-tests.js</span> 跑的是同一个文件，结果必然一致。</p>
   <div class="bar">
@@ -78,13 +78,13 @@
     <li><input type="checkbox" data-k="S1"><span><b>S1 导入预览</b>：教材首页 → 名单 → 粘贴 <span class="mono">test/fixtures/roster-boundary.csv</span> → 解析，应显示「共 20 行 · 可导入 16 · 跳过 4（重复 2 / 格式 2）」</span></li>
     <li><input type="checkbox" data-k="S2"><span><b>S2 导入完成</b>：确认导入后<b>先弹出「选择请假人员」</b>；勾选或跳过并确定后，显示「成功 16 行 / 跳过 4 行」+ 逐行原因表；<b>不弹下载</b>，名单已存本机</span></li>
     <li><input type="checkbox" data-k="S3"><span><b>S3 请假人员选择</b>：在「选择请假人员（导入后必选）」里勾选 1 名学生（可搜索学号/姓名）→ 确定；之后教师端「课堂签到」面板的请假名单应出现该生，也可点「设置请假名单」随时调整</span></li>
-    <li><input type="checkbox" data-k="S4"><span><b>S4 课堂签到与留档</b>：教师端「课堂签到」→「发起签到」→ 学生端「立即签到」（重复签到被拒，请假学生显示无需签到）→ 教师端核对签到 / 请假 / 未签到名单（同一天再次「发起签到」为第 2 次，不继承上次状态；同一浏览器每场次只能为一人签到，教师可「补签 / 撤销」）→「保存签到记录」生成 <span class="mono">签到记录/2026年12月18日签到记录1.csv</span>（单文件直接列出签到 / 请假 / 未签到名单）</span></li>
+    <li><input type="checkbox" data-k="S4"><span><b>S4 课堂签到与留档</b>：教师端「课堂签到」→「发起签到」→ 学生端「立即签到」（重复签到被拒，请假学生显示无需签到）→ 教师端核对签到 / 请假 / 未签到名单（同一天再次「发起签到」为第 2 次，不继承上次状态；同一浏览器每场次只能为一人签到，教师可「补签 / 撤销」）→「保存签到记录」生成 <span class="mono">签到记录/2026年12月18日签到记录1.html</span>（浏览器打开直接显示签到 / 请假 / 未签到名单）</span></li>
     <li><input type="checkbox" data-k="S5"><span><b>S5 本题答题情况</b>：本页 → 互动 → 已发布题目 → 答题统计，显示条形图（A 3 / B 2 / C 1 / D 0）、正确率 50%、以及每人选择与对错色块</span></li>
     <li><input type="checkbox" data-k="S6"><span><b>S6 全班总览与留档</b>：教师端「全班答题总览」看每人已答 / 答对 / 未答与正确率进度条；点「保存答题记录」生成两份 <span class="mono">答题记录/ISAD/答题记录-ISAD-选择判断.xlsx</span>（全班总览 / 逐题汇总 / 答题明细）与 <span class="mono">答题记录-ISAD-主观题.xlsx</span>（主观题发布数与作答数）</span></li>
     <li><input type="checkbox" data-k="S7"><span><b>S7 归档面板</b>：教师端「结束课堂并归档」，核对六个文件与幂等键</span></li>
     <li><input type="checkbox" data-k="S8"><span><b>S8 归档落地</b>：点「写入本地目录」，<b>不弹任何窗口</b>，直接生成 <span class="mono">课堂记录/2026-12-11-ISAD/</span> 六个文件</span></li>
     <li><input type="checkbox" data-k="S9"><span><b>S9 同步降级与恢复</b>：控制台 <span class="mono">CFMock.setFailRate(1)</span> → 状态条 2 秒内变红，约 8 秒后「同步已暂停 + 立即重试」；<b>先执行 <span class="mono">CFMock.setFailRate(0)</span></b> 再点「立即重试」，应回到绿色「同步正常」</span></li>
-    <li><input type="checkbox" data-k="S10"><span><b>S10 自测</b>：本页点「运行自测」，186 项失败 0，导出 Markdown 留档</span></li>
+    <li><input type="checkbox" data-k="S10"><span><b>S10 自测</b>：本页点「运行自测」，187 项失败 0，导出 Markdown 留档</span></li>
   </ol>
 
   <div class="bar">

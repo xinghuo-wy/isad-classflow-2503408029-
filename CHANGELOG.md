@@ -611,3 +611,13 @@ node tools/run-tests.js
 - **实现**：`classflow.js` 新增 `checkinCsv(sum, room, date)`（复用 `checkinAoa()` 数据与 `csvCell()` 转义，CRLF 换行）；`saveCheckinToFolder()` 改为直接写文本文件（不再依赖 xlsx 解析库）；移除 `buildCheckinXlsx()`，导出改为 `CF.checkinCsv`。
 - **验证**：`node --check` 通过；**186 项**断言失败 0（新增 2 条：CSV 同时包含三份名单标题、含具体姓名行）；生成 CSV 实测含 `签到名单（1 人）/ 请假名单（1 人）/ 未签到名单（1 人）` 及对应姓名行。
 - **文档**：`04` §3.3、`05` 说明、`07` 留档表、`demo.html` S4、断言数 184→186。
+
+---
+
+## 59. 本次提交 refactor: 签到记录改用 HTML 单文件，避免 Excel 转科学计数与列宽问题
+
+- **现象**：CSV 在 Windows 上被 Excel 默认打开，显示为 Excel 工作表；10 位学号被转成 `2.5E+09`、签到时间列因列宽显示 `########`、日期行同理，看起来像内容错误。
+- **改动**：`签到记录/<YYYY年M月D日>签到记录<场次>.html`（自包含样式，`<meta charset="utf-8">`）。浏览器打开即显示：标题与课堂 → 应到/已签到/请假/未签到/签到率卡片 → **签到名单 / 请假名单 / 未签到名单** 三张表格（序号、姓名、学号、签到时间/备注），学号与时间以文本原样显示，不再经过 Excel 解析；支持直接打印。
+- **实现**：`classflow.js` 用 `checkinHtml(sum, room, date, session)` 替换 `checkinCsv()`；`saveCheckinToFolder()` 生成 `.html` 文件；导出 `CF.checkinHtml`。
+- **验证**：`node --check` 通过；**187 项**断言失败 0（3 条 HTML 断言：含三份名单标题、含具体姓名与学号、含日期/场次/签到率）；生成的 HTML 实测无 `E+` 科学计数、含全部名单姓名。
+- **文档**：`04` §3.3、`05` 说明、`07` 留档表、`demo.html` S4、断言数 186→187。
