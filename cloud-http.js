@@ -8,28 +8,24 @@
   "use strict";
 
   var ID_KEY = "cf_mock_identity_v1";
-  var INITED_KEY = "cf_mock_identity_inited_v1";
   var ctl = {calls: 0};
 
   function trim(v){ return String(v == null ? "" : v).trim(); }
-  function defaultIdentity(){ return {role: "teacher", room: "ISAD", nickname: "丁老师（演示）"}; }
 
+  /* 不预置默认身份：首次进入由身份选择弹窗决定教师/学生。
+     旧版曾自动写入默认教师「丁老师（演示）」，读到该种子视为未选择并清掉。 */
+  function legacySeed(obj){
+    return !!(obj && obj.role === "teacher" && obj.room === "ISAD" && obj.nickname === "丁老师（演示）");
+  }
   function identity(){
     try {
       var raw = localStorage.getItem(ID_KEY);
       var obj = raw ? JSON.parse(raw) : null;
-      if(obj && obj.role && obj.nickname){
-        if(!localStorage.getItem(INITED_KEY)) localStorage.setItem(INITED_KEY, "1");
-        return obj;
+      if(legacySeed(obj)){
+        localStorage.removeItem(ID_KEY);
+        return null;
       }
-    } catch(e){}
-    try {
-      if(!localStorage.getItem(INITED_KEY)){
-        var seeded = defaultIdentity();
-        localStorage.setItem(INITED_KEY, "1");
-        localStorage.setItem(ID_KEY, JSON.stringify(seeded));
-        return seeded;
-      }
+      if(obj && obj.role && obj.nickname) return obj;
     } catch(e){}
     return null;
   }
@@ -37,7 +33,6 @@
     var id = {role: role, room: trim(r) || "ISAD", nickname: trim(nickname) || "同学"};
     try {
       localStorage.setItem(ID_KEY, JSON.stringify(id));
-      localStorage.setItem(INITED_KEY, "1");
     } catch(e){}
     return id;
   }

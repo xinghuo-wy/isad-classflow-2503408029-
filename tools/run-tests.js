@@ -16,6 +16,7 @@ var ROOT = path.join(__dirname, "..");
 var OUT = path.join(ROOT, "05-实施成果", "自测结果.md");
 
 function runSuite(){
+  var store = {};
   var sandbox = {
     console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
     document: {
@@ -23,11 +24,17 @@ function runSuite(){
       querySelectorAll: function(){ return []; },
       createElement: function(){ return {style: {}, addEventListener: function(){}, appendChild: function(){}}; }
     },
-    localStorage: {getItem: function(){ return null; }, setItem: function(){}, removeItem: function(){}},
+    localStorage: {
+      getItem: function(k){ return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+      setItem: function(k, v){ store[k] = String(v); },
+      removeItem: function(k){ delete store[k]; }
+    },
     navigator: {userAgent: "node/" + process.version}
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
+  /* 与 demo.html 相同的加载顺序：数据层（本地 mock）→ 业务逻辑 → 断言 */
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "mock", "cloud-mock.js"), "utf8"), sandbox, {filename: "mock/cloud-mock.js"});
   vm.runInContext(fs.readFileSync(path.join(ROOT, "classflow.js"), "utf8"), sandbox, {filename: "classflow.js"});
   vm.runInContext(fs.readFileSync(path.join(ROOT, "test", "suite.js"), "utf8"), sandbox, {filename: "suite.js"});
   if(!sandbox.CF_SUITE) throw new Error("test/suite.js 未导出 window.CF_SUITE");
@@ -66,7 +73,8 @@ var scope = {
   "名单": "学号格式、重复检测与行号、专业缺省、追加模式、空行",
   "统计": "末次计票、正确率、无效选项、空状态、CSV 内容",
   "归档": "目录命名、脱敏、跨表主键、JSONL、出勤率、幂等键",
-  "去重": "批次内去重、补拉重叠、异常入参、双集合隔离"
+  "去重": "批次内去重、补拉重叠、异常入参、双集合隔离",
+  "身份": "首次不预置身份、旧默认教师种子清理、选择/切换/清空"
 };
 Object.keys(modules).forEach(function(m){
   var x = modules[m];

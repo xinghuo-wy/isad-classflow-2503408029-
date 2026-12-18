@@ -1296,10 +1296,10 @@
     var id = liveIdentity();
     if(id){ openLivePanel(); return; }
     var body =
-      '<p class="cf-sub">输入课堂号与昵称即可进入；同一课堂号内学生弹幕与答题实时汇聚到教师端（约 2 秒同步）。</p>' +
+      '<p class="cf-sub">请选择身份进入课堂：学生可发弹幕、答题、签到；教师可发布题目、管理签到与留档（需教师口令）。同一课堂号内学生弹幕与答题实时汇聚到教师端（约 2 秒同步）；身份仅保存在本机浏览器，可随时点「切换身份」重选。</p>' +
       '<label class="cf-field"><span>身份</span><select id="cfLiveRole">' +
-        '<option value="student">学生（发弹幕 / 答题）</option>' +
-        '<option value="teacher">教师（发布题目 / 管理弹幕）</option>' +
+        '<option value="student">学生（发弹幕 / 答题 / 签到）</option>' +
+        '<option value="teacher">教师（发布题目 / 管理弹幕 / 签到）</option>' +
       '</select></label>' +
       '<label class="cf-field"><span>课堂号</span><input id="cfLiveRoom" type="text" maxlength="24" value="' + esc(cloud().config.defaultRoom) + '" placeholder="ISAD"></label>' +
       '<label class="cf-field"><span>昵称 / 姓名</span><input id="cfLiveName" type="text" maxlength="40" placeholder="例如：张三"></label>' +
@@ -1308,7 +1308,7 @@
     var foot =
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
       '<button type="button" class="cf-btn" data-cf-modal="liveEnter">进入课堂</button>';
-    openModal("进入课堂互动", body, foot);
+    openModal("选择身份进入课堂", body, foot);
     var role = byId("cfLiveRole");
     role.addEventListener("change", function(){ byId("cfTeacherGate").hidden = role.value !== "teacher"; });
   }
@@ -3395,6 +3395,9 @@
     initDock();
     if(cloud() && cloud().getIdentity()){
       cloud().ready().then(startLiveSync).catch(function(){});
+    } else if(cloud() && typeof cloud().getIdentity === "function"){
+      /* 首次进入不预置教师身份：打开页面即弹出身份选择，由用户选学生 / 教师（取消后仍可点「互动」再选） */
+      openLiveEntry();
     }
     /* 页面重新可见时补拉一次：覆盖「切走标签页」期间的增量，避免恢复后长时间空窗 */
     document.addEventListener("visibilitychange", function(){

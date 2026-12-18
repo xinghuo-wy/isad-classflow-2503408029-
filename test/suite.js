@@ -1,7 +1,7 @@
 /* ===========================================================
    ClassFlow 自测套件（唯一断言源）
 
-   覆盖五个模块：哈希脱敏 / 教师口令 / 名单校验 / 答题统计 / 数据仓归档 / 消息去重
+   覆盖：哈希脱敏 / 教师口令 / 名单校验 / 答题统计 / 数据仓归档 / 消息去重 / 题型 / 签到 / 身份
    两个执行通道共用本文件，断言不复制：
      ① 浏览器：打开 demo.html → 点「运行自测」（无需 Node）
      ② 命令行：node tools/run-tests.js（生成 05-实施成果/自测结果.md）
@@ -499,6 +499,35 @@
     ok("签到", "HTML 含日期、场次与签到率", htmlDoc.indexOf("2026年12月18日") > -1 && htmlDoc.indexOf("第 1 次") > -1 && htmlDoc.indexOf("50%") > -1);
   }
 
+  /* ---------------- 身份（不预置默认教师） ---------------- */
+  function testIdentity(api){
+    ok("身份", "数据层已加载（mock / 服务器适配层）", !!api && typeof api.getIdentity === "function");
+    if(!api || typeof api.getIdentity !== "function") return;
+    var KEY = "cf_mock_identity_v1";
+    var backup = null, had = false;
+    try { backup = localStorage.getItem(KEY); had = backup !== null; } catch(e){}
+    try {
+      try { localStorage.removeItem(KEY); } catch(e){}
+      eq("身份", "首次进入不预置身份（须自行选择）", api.getIdentity(), null);
+      try { localStorage.setItem(KEY, JSON.stringify({role: "teacher", room: "ISAD", nickname: "丁老师（演示）"})); } catch(e){}
+      eq("身份", "旧版默认教师种子视为未选择", api.getIdentity(), null);
+      eq("身份", "旧种子已从本地存储清除", localStorage.getItem(KEY), null);
+      api.setIdentity("student", "ISAD", "张三");
+      var id = api.getIdentity();
+      ok("身份", "选择学生后读取到学生身份", id && id.role === "student" && id.nickname === "张三");
+      api.setIdentity("teacher", "ISAD", "王老师");
+      id = api.getIdentity();
+      ok("身份", "选择教师并填写姓名后读取到教师身份", id && id.role === "teacher" && id.nickname === "王老师");
+      api.clearIdentity();
+      eq("身份", "切换身份清空后回到未选择", api.getIdentity(), null);
+    } finally {
+      try {
+        if(had) localStorage.setItem(KEY, backup);
+        else localStorage.removeItem(KEY);
+      } catch(e){}
+    }
+  }
+
   function run(){
     rows = []; pass = 0; fail = 0;
     var CF = window.ClassFlow;
@@ -514,6 +543,7 @@
       testSubjective(CF);
       testMulti(CF);
       testCheckin(CF);
+      testIdentity(window.ClassFlowCloud);
     } catch(e){
       ok("套件", "执行期间未抛异常", false, e && e.message);
     }

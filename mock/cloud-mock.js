@@ -10,7 +10,6 @@
 
   var DB_KEY = "cf_mock_db_v1";
   var ID_KEY = "cf_mock_identity_v1";
-  var INITED_KEY = "cf_mock_identity_inited_v1";
   var LATENCY = 60;
   var ctl = {failRate: 0, failNext: 0, calls: 0};
 
@@ -64,34 +63,22 @@
   }
   save();
 
-  function defaultIdentity(){
-    return {role: "teacher", room: "ISAD", nickname: "丁老师（演示）"};
+  /* 不预置默认身份：首次进入由身份选择弹窗决定教师/学生。
+     旧版曾自动写入默认教师「丁老师（演示）」，读到该种子视为未选择并清掉。 */
+  function legacySeed(obj){
+    return !!(obj && obj.role === "teacher" && obj.room === "ISAD" && obj.nickname === "丁老师（演示）");
   }
   function identity(){
     try {
       var raw = localStorage.getItem(ID_KEY);
       var obj = raw ? JSON.parse(raw) : null;
-      if(obj && obj.role && obj.nickname){
-        if(!localStorage.getItem(INITED_KEY)) localStorage.setItem(INITED_KEY, "1");
-        return obj;
+      if(legacySeed(obj)){
+        localStorage.removeItem(ID_KEY);
+        return null;
       }
-    } catch(e){}
-    /* 仅在「首次使用」时给默认教师身份；用户点过「切换身份」后不再自动注入，
-       否则 clearIdentity() 之后立刻又变回教师，永远切不到学生端 */
-    try {
-      if(!localStorage.getItem(INITED_KEY)){
-        var seeded = defaultIdentity();
-        localStorage.setItem(INITED_KEY, "1");
-        localStorage.setItem(ID_KEY, JSON.stringify(seeded));
-        return seeded;
-      }
+      if(obj && obj.role && obj.nickname) return obj;
     } catch(e){}
     return null;
-  }
-  if(!identity()){
-    try {
-      localStorage.setItem(ID_KEY, JSON.stringify(defaultIdentity()));
-    } catch(e){}
   }
 
   function bad(){
@@ -350,7 +337,6 @@
       var id = {role: role, room: trim(r) || "ISAD", nickname: trim(nickname) || "同学"};
       try {
         localStorage.setItem(ID_KEY, JSON.stringify(id));
-        localStorage.setItem(INITED_KEY, "1");
       } catch(e){}
       return id;
     },
