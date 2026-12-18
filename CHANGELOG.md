@@ -500,3 +500,13 @@ node tools/run-tests.js
 - **根因**：`.cf-stu-questions` 是受 `max-height:44vh` 约束的纵向 flex 容器且 `overflow-y:auto`，子项 `.cf-stu-q` 默认 `flex-shrink:1`，总高度超出时所有卡片被等比例压缩，内容溢出到下一张卡片上。
 - **修复**：`.cf-stu-q` 增加 `flex:0 0 auto`（禁止收缩），卡片按内容完整高度排列，由外层容器滚动。
 - **验证**：`node --check` 通过；167 项断言失败 0。
+
+---
+
+## 48. 本次提交 refactor: 归档六文件改用中文文件名
+
+- **需求**：归档课堂数据落地的六个文件改为中文名，便于直接辨认。
+- **改名映射**：`meta.json` → `课堂信息.json`；`roster.snapshot.json` → `名单快照.json`；`danmaku.jsonl` → `弹幕记录.jsonl`；`questions.jsonl` → `题目记录.jsonl`；`answers.jsonl` → `作答记录.jsonl`；`summary.json` → `统计摘要.json`。文件内容、行数、幂等键计算逻辑不变。
+- **同步改动**：`classflow.js` 的 `buildArchiveFiles()`；`test/suite.js` 归档模块断言中的文件名；`03/04/07` 文档、`data/README.md`、`05` 说明；本机已有归档 `课堂记录/*`、`data/classroom/*` 六个文件一并改名（`git` 显示为重命名）。
+- **证据说明**：`S6-归档落地.png` 拍摄于改名之前，显示的是旧英文名，已在 `05` 说明与截图 README 中注明「截图为旧文件名、现文件名为中文名」，避免与现状矛盾。
+- **验证**：`node --check` 通过；167 项断言失败 0（归档模块断言已按新文件名校验通过）。

@@ -2018,18 +2018,18 @@
 
     var joinLines = function(arr){ return arr.length ? arr.map(function(o){ return JSON.stringify(o); }).join("\n") + "\n" : ""; };
     var files = {};
-    files[dir + "/meta.json"] = JSON.stringify(meta, null, 2);
-    files[dir + "/roster.snapshot.json"] = JSON.stringify({
+    files[dir + "/课堂信息.json"] = JSON.stringify(meta, null, 2);
+    files[dir + "/名单快照.json"] = JSON.stringify({
       schemaVersion: ARCHIVE_SCHEMA,
       course: (c.roster && c.roster.course) || "信息系统分析与设计",
       updatedAt: (c.roster && c.roster.updatedAt) || "",
       count: students.length,
       students: students
     }, null, 2);
-    files[dir + "/danmaku.jsonl"] = joinLines(danmaku);
-    files[dir + "/questions.jsonl"] = joinLines(questions);
-    files[dir + "/answers.jsonl"] = joinLines(answerRows);
-    files[dir + "/summary.json"] = JSON.stringify(summary, null, 2);
+    files[dir + "/弹幕记录.jsonl"] = joinLines(danmaku);
+    files[dir + "/题目记录.jsonl"] = joinLines(questions);
+    files[dir + "/作答记录.jsonl"] = joinLines(answerRows);
+    files[dir + "/统计摘要.json"] = JSON.stringify(summary, null, 2);
     return {dir: dir, files: files, meta: meta, summary: summary, idempotencyKey: idempotencyKey};
   }
 

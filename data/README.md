@@ -8,17 +8,17 @@
 data/
 └── classroom/
     └── <YYYY-MM-DD>-<课堂号>/        # 例：2026-12-11-ISAD
-        ├── meta.json                # 会话元数据与幂等键
-        ├── roster.snapshot.json     # 名单快照（学号已打码）
-        ├── danmaku.jsonl            # 弹幕，一行一条
-        ├── questions.jsonl          # 题目，一行一道（含正确答案，归档后可见）
-        ├── answers.jsonl            # 答卷，一行一次提交（含 attemptNo）
-        └── summary.json             # 统计摘要：出勤率、弹幕数、逐题正确率
+        ├── 课堂信息.json                # 会话元数据与幂等键
+        ├── 名单快照.json     # 名单快照（学号已打码）
+        ├── 弹幕记录.jsonl            # 弹幕，一行一条
+        ├── 题目记录.jsonl          # 题目，一行一道（含正确答案，归档后可见）
+        ├── 作答记录.jsonl            # 答卷，一行一次提交（含 attemptNo）
+        └── 统计摘要.json             # 统计摘要：出勤率、弹幕数、逐题正确率
 ```
 
 ## 字段口径
 
-### meta.json
+### 课堂信息.json
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ data/
 | `privacy.keyAlgorithm` | string | `sha256(学号\|salt)[0:16]` |
 | `privacy.saltStored` | boolean | 恒为 `false`，声明盐值不入仓 |
 
-### roster.snapshot.json
+### 名单快照.json
 
 | 字段 | 说明 |
 | --- | --- |
@@ -43,12 +43,12 @@ data/
 
 ### *.jsonl
 
-- `danmaku.jsonl`：`{id, nickname, content, visible, createdAt}`
-- `questions.jsonl`：`{id, stem, options[], answerIndex, explanation, published, createdAt}`
-- `answers.jsonl`：`{id, questionId, displayName, choice, createdAt, attemptNo}`
+- `弹幕记录.jsonl`：`{id, nickname, content, visible, createdAt}`
+- `题目记录.jsonl`：`{id, stem, options[], answerIndex, explanation, published, createdAt}`
+- `作答记录.jsonl`：`{id, questionId, displayName, choice, createdAt, attemptNo}`
   - `attemptNo` 表示同一作答者对同一题的第几次提交；**统计按末次计票，但原始提交全部保留**，用于识别重复作答与代答。
 
-### summary.json
+### 统计摘要.json
 
 | 字段 | 说明 |
 | --- | --- |

@@ -322,8 +322,8 @@
 
     eq("归档", "目录按「日期-课堂号」命名", a.dir, "data/classroom/2026-12-11-ISAD");
     eq("归档", "文件个数", Object.keys(files).length, 6);
-    ["meta.json", "roster.snapshot.json", "danmaku.jsonl", "questions.jsonl",
-     "answers.jsonl", "summary.json"].forEach(function(n){
+    ["课堂信息.json", "名单快照.json", "弹幕记录.jsonl", "题目记录.jsonl",
+     "作答记录.jsonl", "统计摘要.json"].forEach(function(n){
       ok("归档", "包含 " + n, typeof files[a.dir + "/" + n] === "string");
     });
 
@@ -335,7 +335,7 @@
     eq("归档", "meta 声明盐值不入仓", a.meta.privacy.saltStored, false);
 
     /* 跨表主键一致且随盐变化 */
-    var snap = JSON.parse(files[a.dir + "/roster.snapshot.json"]);
+    var snap = JSON.parse(files[a.dir + "/名单快照.json"]);
     eq("归档", "名单快照人数", snap.count, 4);
     ok("归档", "快照 studentKey 与函数计算一致",
       snap.students[3].studentKey === CF.studentKeyOf("2503408029", SALT));
@@ -346,12 +346,12 @@
     eq("归档", "studentKey 长度 16", CF.studentKeyOf("2503408029", SALT).length, 16);
 
     /* JSONL 追加格式与 attemptNo */
-    var dmLines = files[a.dir + "/danmaku.jsonl"].trim().split("\n");
+    var dmLines = files[a.dir + "/弹幕记录.jsonl"].trim().split("\n");
     eq("归档", "弹幕行数", dmLines.length, 2);
     var dm0 = JSON.parse(dmLines[0]);
     ok("归档", "弹幕字段含 id/nickname/content/visible/createdAt",
       dm0.id === 1 && dm0.nickname === "李四" && dm0.visible === true && !!dm0.createdAt);
-    var ansLines = files[a.dir + "/answers.jsonl"].trim().split("\n");
+    var ansLines = files[a.dir + "/作答记录.jsonl"].trim().split("\n");
     eq("归档", "答卷保留全部提交", ansLines.length, 3);
     var ans = ansLines.map(function(l){ return JSON.parse(l); });
     var zhang = ans.filter(function(x){ return x.displayName === "张三"; });
@@ -359,7 +359,7 @@
     eq("归档", "张三第 2 次提交 attemptNo", zhang[1].attemptNo, 2);
 
     /* 统计摘要口径 */
-    var sum = JSON.parse(files[a.dir + "/summary.json"]);
+    var sum = JSON.parse(files[a.dir + "/统计摘要.json"]);
     eq("归档", "出勤率（正常+迟到）/总数", sum.attendance.出勤率, "50%");
     eq("归档", "缺勤人数", sum.attendance.缺勤, 1);
     eq("归档", "弹幕总数", sum.danmaku.total, 2);
@@ -383,7 +383,7 @@
     var empty = CF.buildArchiveFiles({room: "T1", date: "2026-12-12", roster: {students: []}, danmaku: [], questions: [], answers: {}});
     eq("归档", "空课堂仍生成 6 个文件", Object.keys(empty.files).length, 6);
     eq("归档", "空课堂出勤率", empty.summary.attendance.出勤率, "0%");
-    eq("归档", "空课堂弹幕行内容为空串", empty.files[empty.dir + "/danmaku.jsonl"], "");
+    eq("归档", "空课堂弹幕行内容为空串", empty.files[empty.dir + "/弹幕记录.jsonl"], "");
   }
 
   /* ---------------- 消息去重 ---------------- */
