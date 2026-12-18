@@ -2866,7 +2866,7 @@
         }
       }
     }
-    XLSX.utils.book_append_sheet(wb, ws0, "签到概览");
+    /* 名单工作表放前面：打开文件首先看到具体名单，统计概览放最后 */
     var ws1 = XLSX.utils.aoa_to_sheet(aoa.signed);
     ws1["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}, {wch: 20}, {wch: 16}];
     XLSX.utils.book_append_sheet(wb, ws1, "签到名单");
@@ -2876,6 +2876,7 @@
     var ws3 = XLSX.utils.aoa_to_sheet(aoa.absent);
     ws3["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}];
     XLSX.utils.book_append_sheet(wb, ws3, "未签到名单");
+    XLSX.utils.book_append_sheet(wb, ws0, "签到概览");
     return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
   }
   /* 一台设备（同一浏览器）同一场次只能为一名学生签到：防止一人切换身份替多人代签。
