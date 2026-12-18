@@ -655,3 +655,8 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 
 /* 有效弹幕统计：实时状态文字 */
 .cf-dmstat-live{font-size:12px;color:#7a8b92;white-space:nowrap}
+
+/* 有效弹幕统计：单日 / 总计两个区块 */
+.cf-dmstat-block{margin-top:14px}
+.cf-dmstat-block:first-child{margin-top:4px}
+.cf-dmstat-h{margin:0 0 6px;font-size:14px;font-weight:600;color:#17323b;padding-left:8px;border-left:3px solid #3FA796;line-height:1.2}
