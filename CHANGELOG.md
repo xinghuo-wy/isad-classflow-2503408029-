@@ -472,3 +472,10 @@ node tools/run-tests.js
 - **验证**：`node --check`；**167 项**断言失败 0（新增「多选」7 条）；mock 模拟：发布 `multi:true, answer_indexes:[0,2]` → 张三 `[0,2]`、李四 `[0]` → 答案键 `-2/[0,2]` → 统计 `correct=1, counts=[2,0,1,0,0]`。
 
 ---
+
+## 45. 本次提交 fix: 答题方式「多选」按钮点击无效
+
+- **现象**：出题表单里「答题方式」的「单选 / 多选」按钮点「多选」无反应。
+- **根因**：弹窗 `mb.addEventListener("click")` 的事件委托选择器写成 `[data-qtype],[data-qsrc],[data-pick-opt],[data-pick-ans],[data-judge]`，漏了 `[data-qmulti]`，点击未进入 `handleQFormClick()`。
+- **修复**：选择器补上 `[data-qmulti]`；`handleQFormClick()` 原有分支（切多选、切回单选保留首个正确项）即可生效。
+- **验证**：`node --check` 通过；167 项断言失败 0。

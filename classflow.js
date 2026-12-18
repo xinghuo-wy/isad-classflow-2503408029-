@@ -1621,7 +1621,7 @@
         cloud().withdrawQuestion(t.getAttribute("data-withdraw")).then(function(){ toast("题目已撤回"); refreshTeacherList(); }).catch(function(err){ toast(err.message, "warn"); });
       }
       if(t.matches && t.matches("[data-stats]")) showStats(t.getAttribute("data-stats"));
-      var qa = t.closest ? t.closest("[data-qtype],[data-qsrc],[data-pick-opt],[data-pick-ans],[data-judge]") : null;
+      var qa = t.closest ? t.closest("[data-qtype],[data-qsrc],[data-pick-opt],[data-pick-ans],[data-qmulti],[data-judge]") : null;
       if(qa) handleQFormClick(qa);
     });
     mb.addEventListener("input", function(e){
