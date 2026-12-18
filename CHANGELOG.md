@@ -479,3 +479,15 @@ node tools/run-tests.js
 - **根因**：弹窗 `mb.addEventListener("click")` 的事件委托选择器写成 `[data-qtype],[data-qsrc],[data-pick-opt],[data-pick-ans],[data-judge]`，漏了 `[data-qmulti]`，点击未进入 `handleQFormClick()`。
 - **修复**：选择器补上 `[data-qmulti]`；`handleQFormClick()` 原有分支（切多选、切回单选保留首个正确项）即可生效。
 - **验证**：`node --check` 通过；167 项断言失败 0。
+
+---
+
+## 46. 本次提交 feat: 学生端显示全部已发布题目（可上下滑动、逐题作答）
+
+- **现象**：学生端只有「当前题目」一个框，`pullQuestions()` 只把 `fresh` 里最后一道交给 `showIncomingQuestion()`；教师连续发布两题时，前一题被覆盖无法作答。
+- **实现**：
+  - `openStudentPanel()`：改为 `#cfLiveQuestions` 可滚动列表容器；打开时清空临时状态并调用 `loadStudentQuestions()`（`fetchQuestions(0)` 拉全部已发布题目，不受 `seenQ` 影响，切换身份后也能看到历史题）；
+  - `pullQuestions()`：学生分支把 `fresh` 全部 `addStudentQuestion()` 追加后 `renderStudentQuestions(true)`（新题到达自动滚到底部）；
+  - `studentQuestionCard()` / `renderStudentQuestions()` / `onStudentQuestionClick()`：按题号逐题渲染与分发点击；多选勾选状态 `state.live.multiPicks[qid]`、主观题草稿 `state.live.subjDrafts[qid]` 按题分别保存，重绘不丢失；
+  - CSS：`.cf-stu-questions`（`max-height:44vh; overflow-y:auto`）实现上下滑动。
+- **验证**：`node --check` 通过；167 项断言失败 0。

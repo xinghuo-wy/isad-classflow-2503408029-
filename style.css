@@ -614,3 +614,8 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 .cf-text-answer{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fbfdfd}
 .cf-text-answer b{display:block;font-size:12.5px;color:#12586b;margin-bottom:4px}
 .cf-text-answer p{margin:0;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+
+/* ---------- 学生端：已发布题目列表（可上下滑动） ---------- */
+.cf-stu-questions{display:flex;flex-direction:column;gap:10px;max-height:44vh;min-height:120px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0}
+.cf-stu-q{margin:0}
+.cf-stu-q .cf-subj-input{width:100%}

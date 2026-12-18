@@ -76,7 +76,7 @@
     recordRoot: null,
     apiWrite: null,
     live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
-      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiFor:0, multiPick:[]}
+      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiPicks:{}, stuQuestions:[], subjDrafts:{}}
   };
 
   function cloud(){ return window.ClassFlowCloud || null; }
@@ -1340,7 +1340,10 @@
       var fresh = takeFresh(rows, state.live.seenQ);
       if(!fresh.length) return;
       fresh.forEach(function(r){ state.live.lastQ = Math.max(state.live.lastQ, r.id); });
-      if(id.role === "student") showIncomingQuestion(fresh[fresh.length - 1]);
+      if(id.role === "student"){
+        fresh.forEach(function(r){ addStudentQuestion(r); });
+        renderStudentQuestions(true);
+      }
       else refreshTeacherList();
       markSyncOk();
     }).catch(function(err){ markSyncFail(err); });
@@ -2347,11 +2350,18 @@
       '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
       '<label class="cf-field"><span>发送弹幕到教师端</span><input id="cfLiveDmText" type="text" maxlength="200" placeholder="输入弹幕，回车发送"></label>' +
       '<button type="button" class="cf-btn" data-cf-modal="liveSend">发送弹幕</button>' +
-      '<h4 class="cf-h4">当前题目</h4><div id="cfLiveQuestion" class="cf-q-card"><div class="cf-empty">等待教师发布题目…</div></div>' +
-      '<p class="cf-sub">弹幕与题目每 2 秒自动同步；无需刷新页面。</p>';
+      '<h4 class="cf-h4">已发布题目（可上下滑动查看）</h4>' +
+      '<div id="cfLiveQuestions" class="cf-stu-questions"><div class="cf-empty">等待教师发布题目…</div></div>' +
+      '<p class="cf-sub">已发布题目按顺序列出，可上下滑动查看并逐题作答；弹幕与题目每 2 秒自动同步，无需刷新页面。</p>';
     openModal("课堂互动 · 学生端", body, '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>');
+    state.live.stuQuestions = [];
+    state.live.multiPicks = {};
+    state.live.subjDrafts = {};
     if(!state.live.running) startLiveSync();
     refreshLiveStatus();
+    loadStudentQuestions();
+    var qbox = byId("cfLiveQuestions");
+    if(qbox && !qbox.__bound){ qbox.__bound = true; qbox.addEventListener("click", onStudentQuestionClick); }
     var f = byId("cfLiveDmText");
     f.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); sendLive(); } });
   }
@@ -2380,102 +2390,148 @@
     var r = room || (liveIdentity() || {}).room || "ISAD";
     return r + "#" + qid;
   }
-  function showIncomingQuestion(q){
-    var box = byId("cfLiveQuestion");
-    if(!box) return;
+  /* ---------------- 学生端题目列表（全部题目、可上下滑动） ---------------- */
+  function studentQuestionLabel(q){
     var opts = parseOptions(q.options);
-    if(state.live.multiFor !== q.id){ state.live.multiPick = []; state.live.multiFor = q.id; }
-    if(state.live.currentQ === q.id) return;
-    state.live.currentQ = q.id;
+    var multi = opts.length > 0 && (q.multi === true || q.multi === 1 || q.multi === "true" || q.multi === "1");
+    return {opts: opts, subjective: opts.length === 0, multi: multi};
+  }
+  function addStudentQuestion(q){
+    if(!q || q.id === undefined || q.id === null) return;
+    var list = state.live.stuQuestions || (state.live.stuQuestions = []);
+    for(var i = 0; i < list.length; i++){ if(String(list[i].id) === String(q.id)){ list[i] = q; return; } }
+    list.push(q);
+    list.sort(function(a, b){ return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0); });
+  }
+  function loadStudentQuestions(){
+    if(!hasCloud()) return;
+    /* 打开学生端时一次性拉全部已发布题目（不受 seenQ 影响），保证切换身份后也能看到历史题 */
+    cloud().fetchQuestions(0).then(function(rows){
+      (rows || []).forEach(function(r){
+        if(r && r.id !== undefined){
+          state.live.seenQ[r.id] = true;
+          state.live.lastQ = Math.max(state.live.lastQ, parseInt(r.id, 10) || 0);
+          addStudentQuestion(r);
+        }
+      });
+      renderStudentQuestions(false);
+    }).catch(function(){ /* 失败则等轮询兜底 */ });
+  }
+  function studentQuestionCard(q){
+    var info = studentQuestionLabel(q);
+    var opts = info.opts, subjective = info.subjective, multi = info.multi;
     var key = submitKeyOf(q.id, (liveIdentity() || {}).room);
     var picked = state.live.submitted[key];
     var answered = picked !== undefined;
-    var subjective = opts.length === 0;
-    var multi = !subjective && (q.multi === true || q.multi === 1 || q.multi === "true" || q.multi === "1");
-    var sel = state.live.multiPick || [];
+    var sel = (state.live.multiPicks && state.live.multiPicks[q.id]) || [];
     var letters = "ABCDE";
     var pickedTxt = multi
       ? (Array.isArray(picked) ? picked.map(function(i){ return letters.charAt(i); }).join("、") : String(picked || ""))
       : (answered ? letters.charAt(picked) : "");
-    box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + escStem(q.stem) + (multi ? ' <span class="cf-q-tag">多选</span>' : "") + "</div>" +
-      (subjective
-        ? ('<label class="cf-field"><span>你的答案（主观题）</span><textarea id="cfSubjAnswer" rows="3" maxlength="1000" placeholder="请用文字作答，提交后不可修改"' + (answered ? " disabled" : "") + '>' + (answered ? esc(String(picked)) : "") + "</textarea></label>" +
-          (answered ? '<p class="cf-sub cf-submitted">本题已提交，不可重复作答。</p>'
-                    : '<button type="button" class="cf-btn" data-subject="' + q.id + '">提交答案</button>'))
-        : (opts.map(function(o, i){
-          var on2 = multi
-            ? (answered ? (Array.isArray(picked) && picked.indexOf(i) > -1) : sel.indexOf(i) > -1)
-            : (answered && picked === i);
-          var cls = "cf-q-opt" + (on2 ? " picked" : "");
-          var attr = multi ? (' data-mopt="' + q.id + ":" + i + '"') : (' data-answer="' + q.id + ":" + i + '"');
-          return '<button type="button" class="' + cls + '"' + attr + (answered ? " disabled" : "") + ">" + letters.charAt(i) + ". " + esc(o) + "</button>";
-        }).join("") +
-        (multi
-          ? (answered
-              ? '<p class="cf-sub cf-submitted">本题已提交（' + esc(pickedTxt) + '），不可重复作答。</p>'
-              : '<button type="button" class="cf-btn" data-msubmit="' + q.id + '">提交答案（可多选）</button>')
-          : (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + esc(pickedTxt) + '），不可重复作答。</p>' : ""))));
-    var mb = state.modal && state.modal.querySelector(".cf-modal-body");
-    if(!mb) return;
-    mb.onclick = function(e){
-      var mo = e.target.closest ? e.target.closest("[data-mopt]") : null;
-      if(mo){
-        if(mo.disabled) return;
-        var mp = mo.getAttribute("data-mopt").split(":");
-        var mi = parseInt(mp[1], 10);
-        var arr = state.live.multiPick || [];
-        var pos = arr.indexOf(mi);
-        if(pos > -1) arr.splice(pos, 1); else { arr.push(mi); arr.sort(); }
-        state.live.multiPick = arr;
-        state.live.currentQ = null;
-        showIncomingQuestion(q);
-        return;
-      }
-      var ms = e.target.closest ? e.target.closest("[data-msubmit]") : null;
-      if(ms){
-        var arr2 = (state.live.multiPick || []).slice().sort();
-        if(!arr2.length){ toast("请选择至少一个选项", "warn"); return; }
-        var k3 = submitKeyOf(ms.getAttribute("data-msubmit"), (liveIdentity() || {}).room);
-        if(state.live.submitted[k3] !== undefined){ toast("本题已提交，不能重复作答", "warn"); return; }
-        cloud().submitAnswer(ms.getAttribute("data-msubmit"), arr2).then(function(){
-          state.live.submitted[k3] = arr2; saveSubmitted();
-          toast("已提交答案，本题不可重复作答");
-          state.live.currentQ = null;
-          showIncomingQuestion(q);
-        }).catch(function(err){ toast(err.message, "warn"); });
-        return;
-      }
-      var sb = e.target.closest ? e.target.closest("[data-subject]") : null;
-      if(sb){
-        var ta = byId("cfSubjAnswer");
-        var txt = ta ? String(ta.value || "").trim() : "";
-        if(!txt){ toast("请填写答案", "warn"); return; }
-        var k2 = submitKeyOf(sb.getAttribute("data-subject"), (liveIdentity() || {}).room);
-        if(state.live.submitted[k2] !== undefined){ toast("本题已提交，不能重复作答", "warn"); return; }
-        cloud().submitAnswer(sb.getAttribute("data-subject"), txt).then(function(){
-          state.live.submitted[k2] = txt; saveSubmitted();
-          toast("已提交答案，本题不可重复作答");
-          state.live.currentQ = null;
-          showIncomingQuestion(q);
-        }).catch(function(err){ toast(err.message, "warn"); });
-        return;
-      }
-      var b = e.target.closest ? e.target.closest("[data-answer]") : null;
-      if(!b || b.disabled) return;
-      var parts = b.getAttribute("data-answer").split(":");
-      var k = submitKeyOf(parts[0], (liveIdentity() || {}).room);
-      if(state.live.submitted[k] !== undefined){
-        toast("本题已提交，不能重复作答", "warn");
-        return;
-      }
-      cloud().submitAnswer(parts[0], parseInt(parts[1], 10)).then(function(){
-        state.live.submitted[k] = parseInt(parts[1], 10);
-        saveSubmitted();
-        toast("已提交答案 " + letters.charAt(parseInt(parts[1], 10)) + "，本题不可重复作答");
-        state.live.currentQ = null;
-        showIncomingQuestion(q);
+    var draft = (state.live.subjDrafts && state.live.subjDrafts[q.id]) || "";
+    var body;
+    if(subjective){
+      body = '<label class="cf-field"><span>你的答案（主观题）</span><textarea class="cf-subj-input" data-subj-draft="' + q.id + '" rows="3" maxlength="1000" placeholder="请用文字作答，提交后不可修改"' + (answered ? " disabled" : "") + '>' + esc(answered ? String(picked) : draft) + '</textarea></label>' +
+        (answered ? '<p class="cf-sub cf-submitted">本题已提交，不可重复作答。</p>'
+                  : '<button type="button" class="cf-btn" data-subject="' + q.id + '">提交答案</button>');
+    } else {
+      body = opts.map(function(o, i){
+        var on2 = multi
+          ? (answered ? (Array.isArray(picked) && picked.indexOf(i) > -1) : sel.indexOf(i) > -1)
+          : (answered && picked === i);
+        var cls = "cf-q-opt" + (on2 ? " picked" : "");
+        var attr = multi ? (' data-mopt="' + q.id + ":" + i + '"') : (' data-answer="' + q.id + ":" + i + '"');
+        return '<button type="button" class="' + cls + '"' + attr + (answered ? " disabled" : "") + ">" + letters.charAt(i) + ". " + esc(o) + "</button>";
+      }).join("") +
+      (multi
+        ? (answered
+            ? '<p class="cf-sub cf-submitted">本题已提交（' + esc(pickedTxt) + '），不可重复作答。</p>'
+            : '<button type="button" class="cf-btn" data-msubmit="' + q.id + '">提交答案（可多选）</button>')
+        : (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + esc(pickedTxt) + '），不可重复作答。</p>' : ""));
+    }
+    return '<div class="cf-q-card cf-stu-q" data-qcard="' + q.id + '">' +
+      '<div class="cf-q-stem">#' + q.id + " " + escStem(q.stem) + (multi ? ' <span class="cf-q-tag">多选</span>' : "") + "</div>" +
+      body + "</div>";
+  }
+  function renderStudentQuestions(scrollBottom){
+    var box = byId("cfLiveQuestions");
+    if(!box) return;
+    /* 记住已输入未提交的主观题草稿与滚动位置，重绘时不丢失 */
+    var drafts = state.live.subjDrafts || (state.live.subjDrafts = {});
+    box.querySelectorAll("[data-subj-draft]").forEach(function(ta){
+      var id = ta.getAttribute("data-subj-draft");
+      if(id && !ta.disabled) drafts[id] = ta.value;
+    });
+    var keepTop = box.scrollTop;
+    var list = state.live.stuQuestions || [];
+    if(!list.length){
+      box.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
+      return;
+    }
+    box.innerHTML = list.map(studentQuestionCard).join("");
+    box.scrollTop = scrollBottom ? box.scrollHeight : keepTop;
+  }
+  function onStudentQuestionClick(e){
+    var t = e.target;
+    var mo = t.closest ? t.closest("[data-mopt]") : null;
+    if(mo){
+      if(mo.disabled) return;
+      var mp = mo.getAttribute("data-mopt").split(":");
+      var qid = mp[0], mi = parseInt(mp[1], 10);
+      var picks = state.live.multiPicks || (state.live.multiPicks = {});
+      var arr = picks[qid] || (picks[qid] = []);
+      var pos = arr.indexOf(mi);
+      if(pos > -1) arr.splice(pos, 1); else { arr.push(mi); arr.sort(); }
+      renderStudentQuestions(false);
+      return;
+    }
+    var ms = t.closest ? t.closest("[data-msubmit]") : null;
+    if(ms){
+      var qid2 = ms.getAttribute("data-msubmit");
+      var picks2 = state.live.multiPicks || {};
+      var arr2 = (picks2[qid2] || []).slice().sort();
+      if(!arr2.length){ toast("请选择至少一个选项", "warn"); return; }
+      var k3 = submitKeyOf(qid2, (liveIdentity() || {}).room);
+      if(state.live.submitted[k3] !== undefined){ toast("本题已提交，不能重复作答", "warn"); return; }
+      cloud().submitAnswer(qid2, arr2).then(function(){
+        state.live.submitted[k3] = arr2; saveSubmitted();
+        delete picks2[qid2];
+        toast("已提交答案（" + arr2.map(function(i){ return "ABCDE".charAt(i); }).join("、") + "），本题不可重复作答");
+        renderStudentQuestions(false);
       }).catch(function(err){ toast(err.message, "warn"); });
-    };
+      return;
+    }
+    var sb = t.closest ? t.closest("[data-subject]") : null;
+    if(sb){
+      var qid3 = sb.getAttribute("data-subject");
+      var ta = document.querySelector('#cfLiveQuestions [data-subj-draft="' + qid3 + '"]');
+      var txt = ta ? String(ta.value || "").trim() : "";
+      if(!txt){ toast("请填写答案", "warn"); return; }
+      var k2 = submitKeyOf(qid3, (liveIdentity() || {}).room);
+      if(state.live.submitted[k2] !== undefined){ toast("本题已提交，不能重复作答", "warn"); return; }
+      cloud().submitAnswer(qid3, txt).then(function(){
+        state.live.submitted[k2] = txt; saveSubmitted();
+        if(state.live.subjDrafts) delete state.live.subjDrafts[qid3];
+        toast("已提交答案，本题不可重复作答");
+        renderStudentQuestions(false);
+      }).catch(function(err){ toast(err.message, "warn"); });
+      return;
+    }
+    var b = t.closest ? t.closest("[data-answer]") : null;
+    if(!b || b.disabled) return;
+    var parts = b.getAttribute("data-answer").split(":");
+    var k = submitKeyOf(parts[0], (liveIdentity() || {}).room);
+    if(state.live.submitted[k] !== undefined){
+      toast("本题已提交，不能重复作答", "warn");
+      return;
+    }
+    var choice = parseInt(parts[1], 10);
+    cloud().submitAnswer(parts[0], choice).then(function(){
+      state.live.submitted[k] = choice;
+      saveSubmitted();
+      toast("已提交答案 " + "ABCDE".charAt(choice) + "，本题不可重复作答");
+      renderStudentQuestions(false);
+    }).catch(function(err){ toast(err.message, "warn"); });
   }
 
   /* ---------------- 弹幕 ---------------- */
@@ -2538,12 +2594,15 @@
       });
     } catch(e){}
     stopLiveSync();
-    state.live.lastDm = 0; state.live.lastQ = 0; state.live.currentQ = 0;
+    state.live.lastDm = 0; state.live.lastQ = 0;
     state.live.seenDm = {}; state.live.seenQ = {};
     state.live.submitted = {}; state.live.dmList = []; state.live.questions = [];
+    state.live.multiPicks = {}; state.live.stuQuestions = []; state.live.subjDrafts = {};
     state.live.fails = 0; state.live.room = "";
-    var qbox = byId("cfLiveQuestion");
+    var qbox = byId("cfLiveQuestions");
     if(qbox) qbox.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
+    var qboxOld = byId("cfLiveQuestion");
+    if(qboxOld) qboxOld.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
     var dbox = byId("cfLiveDmList");
     if(dbox) dbox.innerHTML = '<div class="cf-empty">暂无弹幕</div>';
     var qlist = byId("cfLiveQuestionList");
