@@ -21,6 +21,9 @@ pause
 exit /b 1
 
 :run
+rem Stop a previous classroom server (node.exe running classroom-server.js) so port 8080 is free.
+rem Only that process is touched; if another program occupies the port, the server prints the reason below.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\stop-classroom.ps1" >nul 2>nul
 echo Starting ClassFlow classroom server...
 echo Keep this window open while class is running. Press Ctrl+C to stop.
 "%NODE_EXE%" "%~dp0server\classroom-server.js"
