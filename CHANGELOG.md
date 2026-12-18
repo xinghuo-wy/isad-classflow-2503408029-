@@ -838,3 +838,15 @@ node tools/run-tests.js
 - **文档同步**：`00` 目录树与「怎么验」唯一入口、`05` 说明「六·零依赖」表（删除旧服务两行，改为唯一启动入口一行）与「六·补」启动入口整合行、`07` §1.1（删除旧演示服务与开发期静态服务行，改为唯一入口 + 仅查看行）、§1.2 写入通道、§1.4 排查表、`06` D-11 加注、`GitHub-Issue-正文.md` 运行方式、`server/README.md` 本地演示关系。
 - **验证**：206 项断言通过；`启动课堂服务器.cmd` 与运行中的 8080 服务正常；交付物目录同步删除旧脚本副本。
 
+---
+
+## 77. 本次提交 fix: 学生端误报「教师端未导入名单」无法进入
+
+- **现象**：教师端已导入名单（服务器 `GET /api/roster` 返回 75 个姓名、db `roster.names` 有 75 人），部分学生端仍一直提示「教师尚未导入名单，暂不能以学生身份进入」。
+- **原因**：学生浏览器缓存了旧版 `cloud-http.js`（尚无 `fetchRosterNames`）；`classflow.js` 的 `fetchRosterForEntry()` 发现数据层没有该方法时退回本机名单，而学生设备本机名单为空 → 被误判为「名单为空」。另服务器静态资源使用 `Cache-Control: no-cache`，手机浏览器可能继续使用旧脚本。
+- **修复**：
+  - `classflow.js` `fetchRosterForEntry()`：当数据层无 `fetchRosterNames` 且为服务器模式（`config.http` 或 `mock === false`）时，直接 `fetch("api/roster", {cache:"no-store"})` 读取 `{ok, data:{names}}` 兜底；mock 模式仍读取本机名单；
+  - `server/classroom-server.js`：静态文件（HTML / JS / CSS / 其他）响应头统一改为 `Cache-Control: no-store`，`/demo.html` 注入响应同样改为 `no-store`。
+- **验证**：206 项断言通过；在运行中的 8080 上用无头 Chrome 实测：正常数据层输入名单内「王宇」→ 进入成功；删除 `ClassFlowCloud.fetchRosterNames` 模拟旧缓存后输入「周振豪」→ 兜底直连 `/api/roster` 进入成功。
+- **文档**：`04` 学生端进入校验段、`05` 说明「六·补」名单校验行、`06` 缺陷 D-26、`CHANGELOG` 本节；交付物目录已同步。
+

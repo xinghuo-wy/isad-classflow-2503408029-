@@ -1360,6 +1360,16 @@
         return (res && Array.isArray(res.names)) ? res.names : [];
       });
     }
+    /* 兼容旧缓存的 cloud-http.js（尚无 fetchRosterNames）：课堂服务器模式下直接请求名单接口 */
+    var cfg = (hasCloud() && cloud().config) || {};
+    if(cfg.http || cfg.mock === false){
+      return fetch("api/roster", {cache: "no-store"}).then(function(r){
+        return r.json().catch(function(){ return {ok: false, error: "HTTP " + r.status}; });
+      }).then(function(j){
+        if(!j || !j.ok) throw new Error((j && j.error) || "无法读取名单");
+        return (j.data && Array.isArray(j.data.names)) ? j.data.names : [];
+      });
+    }
     return Promise.resolve(rosterNames());
   }
   function enterLive(){

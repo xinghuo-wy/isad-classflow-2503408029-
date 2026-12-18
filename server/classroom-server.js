@@ -413,13 +413,13 @@ function serveStatic(req, res, pathname){
           out = html.replace("</head>", '<script src="cloud-http.js"></script>\n</head>');
         }
         var buf = Buffer.from(out, "utf8");
-        res.writeHead(200, {"Content-Type": MIME[".html"], "Cache-Control": "no-cache", "Content-Length": buf.length});
+        res.writeHead(200, {"Content-Type": MIME[".html"], "Cache-Control": "no-store", "Content-Length": buf.length});
         res.end(buf);
       });
       return;
     }
     var stream = fs.createReadStream(file);
-    res.writeHead(200, {"Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": ext === ".html" ? "no-cache" : "no-cache"});
+    res.writeHead(200, {"Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "no-store"});
     stream.pipe(res);
     stream.on("error", function(){ res.end(); });
   });
