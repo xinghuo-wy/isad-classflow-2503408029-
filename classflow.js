@@ -76,7 +76,7 @@
     recordRoot: null,
     apiWrite: null,
     live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
-      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}}
+      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiFor:0, multiPick:[]}
   };
 
   function cloud(){ return window.ClassFlowCloud || null; }
@@ -1380,7 +1380,8 @@
   }
   /* ---------------- 出题表单：题型 / 来源 / 选项点选 ---------------- */
   function qFormState(){
-    if(!state.qForm) state.qForm = {type: "choice", src: "text", pickOpts: [], pickAns: null, judge: null};
+    if(!state.qForm) state.qForm = {type: "choice", src: "text", pickOpts: [], corrects: [], multi: false, judge: null};
+    if(!state.qForm.corrects) state.qForm.corrects = [];
     return state.qForm;
   }
   function refreshQFormUI(){
@@ -1403,17 +1404,27 @@
     var needPick = f.type === "choice" && optLines.length < 2;
     var pick = byId("cfQPick");
     if(pick) pick.hidden = !needPick;
-    var ansWrap = byId("cfQAnswerWrap");
-    if(ansWrap) ansWrap.hidden = needPick;
+    var cw = byId("cfQCorrectWrap");
+    if(cw) cw.hidden = f.type !== "choice";
+    var limit = optLines.length >= 2 ? Math.min(5, optLines.length) : 5;
+    root.querySelectorAll("[data-qmulti]").forEach(function(b){
+      b.classList.toggle("on", (b.getAttribute("data-qmulti") === "1") === !!f.multi);
+    });
     root.querySelectorAll("[data-pick-opt]").forEach(function(b){
       b.classList.toggle("on", f.pickOpts.indexOf(b.getAttribute("data-pick-opt")) > -1);
     });
     root.querySelectorAll("[data-pick-ans]").forEach(function(b){
-      b.classList.toggle("on", b.getAttribute("data-pick-ans") === f.pickAns);
+      var L = b.getAttribute("data-pick-ans");
+      var pos = "ABCDE".indexOf(L);
+      var dis = optLines.length >= 2 && pos >= limit;
+      b.disabled = !!dis;
+      b.classList.toggle("on", !dis && f.corrects.indexOf(L) > -1);
     });
     root.querySelectorAll("[data-judge]").forEach(function(b){
       b.classList.toggle("on", String(f.judge) === b.getAttribute("data-judge"));
     });
+    var cLabel = byId("cfQCorrectLabel");
+    if(cLabel) cLabel.textContent = f.multi ? "正确选项（多选）" : "正确选项（单选）";
     /* 小字备注随题型变化 */
     var stemLabel = byId("cfQStemLabel"), optsLabel = byId("cfQOptsLabel"), stemEl2 = byId("cfQStem");
     var hints = {
@@ -1430,17 +1441,29 @@
     var f = qFormState();
     if(btn.hasAttribute("data-qtype")){ f.type = btn.getAttribute("data-qtype"); }
     else if(btn.hasAttribute("data-qsrc")){ f.src = btn.getAttribute("data-qsrc"); }
+    else if(btn.hasAttribute("data-qmulti")){
+      f.multi = btn.getAttribute("data-qmulti") === "1";
+      if(!f.multi && f.corrects.length > 1) f.corrects = [f.corrects[0]];
+    }
     else if(btn.hasAttribute("data-pick-opt")){
       var L = btn.getAttribute("data-pick-opt");
       var i = f.pickOpts.indexOf(L);
       if(i > -1) f.pickOpts.splice(i, 1); else f.pickOpts.push(L);
-      if(f.pickAns && f.pickOpts.indexOf(f.pickAns) < 0) f.pickAns = null;
+      f.corrects = f.corrects.filter(function(x){ return f.pickOpts.indexOf(x) > -1; });
     }
     else if(btn.hasAttribute("data-pick-ans")){
       var A = btn.getAttribute("data-pick-ans");
-      if(f.pickOpts.indexOf(A) < 0) f.pickOpts.push(A);
-      f.pickOpts.sort();
-      f.pickAns = A;
+      var optLines = ((byId("cfQOpts") || {}).value || "").split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+      var pos = "ABCDE".indexOf(A);
+      if(optLines.length >= 2 && pos >= Math.min(5, optLines.length)) return;
+      if(f.multi){
+        var idx2 = f.corrects.indexOf(A);
+        if(idx2 > -1) f.corrects.splice(idx2, 1);
+        else { f.corrects.push(A); f.corrects.sort(); }
+      } else {
+        f.corrects = [A];
+      }
+      if(optLines.length < 2 && f.pickOpts.indexOf(A) < 0){ f.pickOpts.push(A); f.pickOpts.sort(); }
     }
     else if(btn.hasAttribute("data-judge")){
       f.judge = parseInt(btn.getAttribute("data-judge"), 10);
@@ -1454,36 +1477,45 @@
     var hasImg = !!state.qImage;
     if(!text && !hasImg){ toast("请输入题干，或选择题目图片", "warn"); return; }
     var fullStem = text + (hasImg ? ((text ? "\n\n" : "") + "![题目图片](" + state.qImage + ")") : "");
-    var options = [], answerIndex = -1;
+    var options = [], answerIndex = -1, answerIndexes = [], multi = false;
     if(f.type === "subjective"){
-      options = [];
-      answerIndex = -1;
+      options = []; answerIndex = -1; answerIndexes = [];
     } else if(f.type === "judge"){
       if(f.judge === null || f.judge === undefined){ toast("判断题请点选「对」或「错」作为正确答案", "warn"); return; }
-      options = ["对", "错"];
-      answerIndex = f.judge;
+      options = ["对", "错"]; answerIndex = f.judge; answerIndexes = [f.judge];
     } else {
       var list = optsEl ? optsEl.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean) : [];
+      var letters = "ABCDE";
+      var chosen = [];
       if(list.length >= 2){
         options = list.slice(0, 5);
-        var sel = byId("cfQAnswer");
-        answerIndex = sel ? parseInt(sel.value, 10) : 0;
-        if(!(answerIndex >= 0 && answerIndex < options.length)) answerIndex = 0;
+        chosen = f.corrects.map(function(L){ return letters.indexOf(L); })
+          .filter(function(i){ return i >= 0 && i < options.length; });
+        if(!chosen.length){ toast("请点选正确选项（A–" + letters.charAt(options.length - 1) + "）", "warn"); return; }
       } else {
         if(f.pickOpts.length < 2){ toast("选项框为空：请点选本题有哪些选项（至少 2 个）", "warn"); return; }
-        if(!f.pickAns){ toast("请点选正确选项", "warn"); return; }
         var sorted = f.pickOpts.slice().sort();
+        chosen = f.corrects.map(function(L){ return sorted.indexOf(L); }).filter(function(i){ return i >= 0; });
+        if(!chosen.length){ toast("请点选正确选项", "warn"); return; }
         options = sorted.map(function(L){ return "选项 " + L; });
-        answerIndex = sorted.indexOf(f.pickAns);
+      }
+      chosen = chosen.filter(function(v, i, a){ return a.indexOf(v) === i; }).sort(function(a, b){ return a - b; });
+      if(f.multi){
+        multi = true; answerIndexes = chosen; answerIndex = -2;
+      } else {
+        if(chosen.length !== 1){ chosen = [chosen[0]]; }
+        multi = false; answerIndexes = chosen; answerIndex = chosen[0];
       }
     }
-    cloud().publishQuestion({stem: fullStem, options: options, answer_index: answerIndex}).then(function(){
+    var payload = {stem: fullStem, options: options, answer_index: answerIndex, multi: multi};
+    if(answerIndexes.length) payload.answer_indexes = answerIndexes;
+    cloud().publishQuestion(payload).then(function(){
       toast("题目已发布给学生端");
       if(stemEl) stemEl.value = "";
       if(optsEl) optsEl.value = "";
       state.qImage = "";
       var pv = byId("cfQImgPrev"); if(pv) pv.innerHTML = "";
-      state.qForm = {type: f.type, src: f.src, pickOpts: [], pickAns: null, judge: null};
+      state.qForm = {type: f.type, src: f.src, pickOpts: [], corrects: [], multi: false, judge: null};
       refreshQFormUI();
       refreshTeacherList();
     }).catch(function(err){ toast(err.message, "warn"); });
@@ -1554,11 +1586,15 @@
           '<div class="cf-pick-row"><span class="cf-pick-label">本题有哪些选项</span><div class="cf-pick-opts" id="cfQPickOpts">' +
             '<button type="button" class="cf-seg" data-pick-opt="A">A</button><button type="button" class="cf-seg" data-pick-opt="B">B</button><button type="button" class="cf-seg" data-pick-opt="C">C</button><button type="button" class="cf-seg" data-pick-opt="D">D</button><button type="button" class="cf-seg" data-pick-opt="E">E</button>' +
           '</div></div>' +
-          '<div class="cf-pick-row"><span class="cf-pick-label">正确选项</span><div class="cf-pick-opts" id="cfQPickAns">' +
+        '</div>' +
+        '<div class="cf-q-pick" id="cfQCorrectWrap">' +
+          '<div class="cf-pick-row"><span class="cf-pick-label">答题方式</span><div class="cf-pick-opts" id="cfQMultiWrap">' +
+            '<button type="button" class="cf-seg on" data-qmulti="0">单选</button><button type="button" class="cf-seg" data-qmulti="1">多选</button>' +
+          '</div></div>' +
+          '<div class="cf-pick-row"><span class="cf-pick-label" id="cfQCorrectLabel">正确选项（单选）</span><div class="cf-pick-opts" id="cfQPickAns">' +
             '<button type="button" class="cf-seg" data-pick-ans="A">A</button><button type="button" class="cf-seg" data-pick-ans="B">B</button><button type="button" class="cf-seg" data-pick-ans="C">C</button><button type="button" class="cf-seg" data-pick-ans="D">D</button><button type="button" class="cf-seg" data-pick-ans="E">E</button>' +
           '</div></div>' +
         '</div>' +
-        '<label class="cf-field" id="cfQAnswerWrap"><span>正确答案</span><select id="cfQAnswer"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option><option value="4">E</option></select></label>' +
       '</div>' +
       '<div id="cfQJudgeWrap" class="cf-q-pick" hidden>' +
         '<div class="cf-pick-row"><span class="cf-pick-label">正确答案（必选）</span><div class="cf-pick-opts" id="cfQJudgeAns">' +
@@ -1601,7 +1637,7 @@
        rows        云端 cf_answers 记录数组（id / display_name / choice）
        answerIndex 正确答案下标；null 表示不可用（列级权限拒绝等）
      口径：同一昵称对同一题多次提交，按「末次提交」计 1 份，并如实给出重复人次。 */
-  function statsOf(rows, answerIndex){
+  function statsOf(rows, answerIndex, answerIndexes){
     var list = (rows || []).slice().sort(function(a, b){ return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0); });
     /* 主观题（answerIndex = -1）：按昵称末次取文本答案，不判对错 */
     if(answerIndex === -1 || answerIndex === "subjective"){
@@ -1617,21 +1653,51 @@
       sOrder.forEach(function(nm){
         sDetails.push({name: nm, choice: null, text: sMap[nm], right: null, attempts: sAttempts[nm] || 1});
       });
-      return {counts: [0, 0, 0, 0], total: sOrder.length, dup: sDup, invalid: 0, correct: 0,
-        answerIndex: -1, subjective: true, details: sDetails};
+      return {counts: [0, 0, 0, 0, 0], total: sOrder.length, dup: sDup, invalid: 0, correct: 0,
+        answerIndex: -1, answerIndexes: [], multi: false, subjective: true, details: sDetails};
+    }
+    /* 答案集合（多选）：answerIndex = -2 或 answerIndexes 长度 > 1 */
+    var keyIdx = Array.isArray(answerIndexes)
+      ? answerIndexes.map(function(x){ return parseInt(x, 10); }).filter(function(x){ return x >= 0 && x < 5; })
+          .filter(function(v, i, a){ return a.indexOf(v) === i; }).sort(function(a, b){ return a - b; })
+      : [];
+    var isMulti = (answerIndex === -2) || keyIdx.length > 1;
+    if(isMulti){
+      var mMap = {}, mOrder = [], mAttempts = {}, mDup = 0, mInvalid = 0;
+      list.forEach(function(r){
+        var name = String(r.display_name == null ? "" : r.display_name).trim() || "匿名";
+        var chs = Array.isArray(r.choices) ? r.choices : (Array.isArray(r.choice) ? r.choice : []);
+        chs = chs.map(function(x){ return parseInt(x, 10); }).filter(function(x){ return x >= 0 && x < 5; })
+          .filter(function(v, i, a){ return a.indexOf(v) === i; }).sort(function(a, b){ return a - b; });
+        if(!chs.length){ mInvalid++; return; }
+        mAttempts[name] = (mAttempts[name] || 0) + 1;
+        if(mMap[name]) mDup++; else mOrder.push(name);
+        mMap[name] = chs;
+      });
+      var mCounts = [0, 0, 0, 0, 0], mCorrect = 0, mDetails = [];
+      var hasMKey = keyIdx.length > 0;
+      mOrder.forEach(function(name){
+        var chs2 = mMap[name];
+        chs2.forEach(function(i){ mCounts[i]++; });
+        var right = hasMKey && chs2.length === keyIdx.length && chs2.every(function(v, i){ return v === keyIdx[i]; });
+        if(right) mCorrect++;
+        mDetails.push({name: name, choice: null, choices: chs2, right: right, attempts: mAttempts[name] || 1});
+      });
+      return {counts: mCounts, total: mOrder.length, dup: mDup, invalid: mInvalid, correct: mCorrect,
+        answerIndex: -2, answerIndexes: keyIdx, multi: true, subjective: false, details: mDetails};
     }
     var map = {}, order = [], attempts = {}, dup = 0, invalid = 0;
     list.forEach(function(r){
       var ch = parseInt(r.choice, 10);
-      if(!(ch >= 0 && ch < 4)){ invalid++; return; }
+      if(!(ch >= 0 && ch < 5)){ invalid++; return; }
       var name = String(r.display_name == null ? "" : r.display_name).trim() || "匿名";
       attempts[name] = (attempts[name] || 0) + 1;
       if(map[name]) dup++;
       else order.push(name);
       map[name] = {choice: ch, raw: r};
     });
-    var counts = [0, 0, 0, 0], correct = 0, details = [];
-    var hasKey = answerIndex !== null && answerIndex !== undefined && answerIndex >= 0 && answerIndex < 4;
+    var counts = [0, 0, 0, 0, 0], correct = 0, details = [];
+    var hasKey = answerIndex !== null && answerIndex !== undefined && answerIndex >= 0 && answerIndex < 5;
     order.forEach(function(name){
       var c = map[name].choice;
       counts[c]++;
@@ -1646,6 +1712,9 @@
       invalid: invalid,
       correct: correct,
       answerIndex: hasKey ? answerIndex : null,
+      answerIndexes: hasKey ? [answerIndex] : [],
+      multi: false,
+      subjective: false,
       details: details
     };
   }
@@ -1664,9 +1733,11 @@
     qs.forEach(function(q){
       var ai = (q.answer_index === null || q.answer_index === undefined) ? null : parseInt(q.answer_index, 10);
       if(isNaN(ai)) ai = null;
-      var s = statsOf(byQ[String(q.id)] || [], ai);
+      var s = statsOf(byQ[String(q.id)] || [], ai, q.answer_indexes);
       perQ.push({
         id: q.id, stem: q.stem, answerIndex: s.answerIndex,
+        answerIndexes: s.answerIndexes || [],
+        multi: !!s.multi,
         subjective: !!s.subjective,
         total: s.total, correct: s.correct,
         rate: s.subjective ? "—" : (s.total ? pctOf(s.correct, s.total) : "—"),
@@ -1849,6 +1920,8 @@
     });
     var questions = (c.questions || []).map(function(q){
       return {id: q.id, stem: q.stem, options: parseOptions(q.options), answerIndex: q.answer_index,
+        answerIndexes: Array.isArray(q.answer_indexes) ? q.answer_indexes : [],
+        multi: !!q.multi || parseInt(q.answer_index, 10) === -2,
         explanation: q.explanation || "", published: q.published !== false, createdAt: q.created_at};
     });
 
@@ -1863,25 +1936,49 @@
         var rec = {id: a.id, questionId: q.id, displayName: name,
           choice: isFinite(chv) ? chv : null,
           createdAt: a.created_at, attemptNo: attempt[name]};
+        if(Array.isArray(a.choices)){
+          rec.choices = a.choices.map(function(x){ return parseInt(x, 10); })
+            .filter(function(x){ return x >= 0 && x < 5; })
+            .filter(function(v, i, arr){ return arr.indexOf(v) === i; })
+            .sort(function(x, y){ return x - y; });
+        }
         if(a.text != null && String(a.text) !== "") rec.text = String(a.text);
         answerRows.push(rec);
       });
-      var map = {}, counts = [0, 0, 0, 0], correct = 0;
+      var map = {}, counts = [0, 0, 0, 0, 0], correct = 0;
       var qIsSubjective = parseInt(q.answer_index, 10) === -1;
+      var qIsMulti = parseInt(q.answer_index, 10) === -2 || !!q.multi;
+      var qKeyIdx = Array.isArray(q.answer_indexes) ? q.answer_indexes.map(function(x){ return parseInt(x, 10); })
+        .filter(function(x){ return x >= 0 && x < 5; }).sort(function(a, b){ return a - b; }) : [];
       rows.slice().sort(function(x, y){ return (parseInt(x.id, 10) || 0) - (parseInt(y.id, 10) || 0); })
         .forEach(function(a){
-          var ch = parseInt(a.choice, 10);
           var nm = trim(a.display_name) || "匿名";
           if(qIsSubjective){
             var tx = String(a.text != null ? a.text : (typeof a.choice === "string" ? a.choice : "")).trim();
             if(tx) map[nm] = tx;
             return;
           }
-          if(ch >= 0 && ch < 4){ map[nm] = ch; }
+          if(qIsMulti){
+            var chs = Array.isArray(a.choices) ? a.choices : [];
+            chs = chs.map(function(x){ return parseInt(x, 10); }).filter(function(x){ return x >= 0 && x < 5; })
+              .filter(function(v, i, arr){ return arr.indexOf(v) === i; }).sort(function(x, y){ return x - y; });
+            if(chs.length) map[nm] = chs;
+            return;
+          }
+          var ch = parseInt(a.choice, 10);
+          if(ch >= 0 && ch < 5){ map[nm] = ch; }
         });
       var total = Object.keys(map).length;
       if(qIsSubjective){
         perQ[q.id] = {total: total, counts: counts, correct: 0, correctRate: "—"};
+      } else if(qIsMulti){
+        Object.keys(map).forEach(function(n){
+          map[n].forEach(function(i){ counts[i]++; });
+          var ok = qKeyIdx.length > 0 && map[n].length === qKeyIdx.length && map[n].every(function(v, i){ return v === qKeyIdx[i]; });
+          if(ok) correct++;
+        });
+        perQ[q.id] = {total: total, counts: counts, correct: correct,
+          correctRate: total ? (Math.round(correct * 1000 / total) / 10) + "%" : "0%"};
       } else {
         Object.keys(map).forEach(function(n){
           counts[map[n]]++;
@@ -1947,8 +2044,9 @@
       var keyRow = res[1] || null;
       var answerIndex = (keyRow && keyRow.answer_index !== null && keyRow.answer_index !== undefined)
         ? parseInt(keyRow.answer_index, 10) : null;
-      if(answerIndex !== null && answerIndex !== -1 && !(answerIndex >= 0 && answerIndex < 4)) answerIndex = null;
-      var s = statsOf(rows, answerIndex);
+      if(answerIndex !== null && answerIndex !== -1 && answerIndex !== -2 && !(answerIndex >= 0 && answerIndex < 5)) answerIndex = null;
+      var answerIndexes = (keyRow && Array.isArray(keyRow.answer_indexes)) ? keyRow.answer_indexes : null;
+      var s = statsOf(rows, answerIndex, answerIndexes);
       var stem = (cached && cached.stem) || ("题目 #" + qid);
       var opts = cached ? parseOptions(cached.options) : [];
       lastStats = {qid: qid, stem: stem, opts: opts, s: s,
@@ -1977,16 +2075,18 @@
           '<div class="cf-dash-kpi">' +
             '<span class="cf-kpi"><b>' + (s.answerIndex === null || !s.total ? "—" : pctOf(s.correct, s.total)) + "</b><i>正确率</i></span>" +
             '<span class="cf-kpi"><b>' + s.total + "</b><i>有效作答</i></span>" +
-            '<span class="cf-kpi"><b>' + (s.answerIndex === null ? "—" : "ABCD".charAt(s.answerIndex)) + "</b><i>正确答案</i></span>" +
+            '<span class="cf-kpi"><b>' + (s.answerIndex === null ? "—" : (s.multi ? s.answerIndexes.map(function(i){ return "ABCDE".charAt(i); }).join(", ") : "ABCDE".charAt(s.answerIndex))) + "</b><i>正确答案</i></span>" +
             (s.dup ? '<span class="cf-kpi"><b>' + s.dup + "</b><i>异常重复</i></span>" : "") +
           "</div></div>";
 
         if(!s.total){
           body += '<div class="cf-empty">本题暂无作答，学生提交后会即时汇总。</div>';
         } else {
-          body += '<div class="cf-bars">' + ["A", "B", "C", "D"].map(function(k, i){
+          var barCount = (opts.length > 4 || (s.answerIndexes || []).some(function(x){ return x >= 4; }) || s.counts[4]) ? 5 : 4;
+          body += '<div class="cf-bars">' + ["A", "B", "C", "D", "E"].slice(0, barCount).map(function(k, i){
             var w = Math.round(s.counts[i] * 100 / s.total);
-            return '<div class="cf-bar-row' + (s.answerIndex === i ? " is-key" : "") + '">' +
+            var isKey = s.multi ? (s.answerIndexes || []).indexOf(i) > -1 : s.answerIndex === i;
+            return '<div class="cf-bar-row' + (isKey ? " is-key" : "") + '">' +
               '<span class="cf-bar-k">' + k + "</span>" +
               '<div class="cf-bar-track"><div class="cf-bar-fill" style="width:' + w + '%"></div></div>' +
               '<span class="cf-bar-v">' + s.counts[i] + " 人 · " + w + "%</span></div>";
@@ -1994,8 +2094,11 @@
 
           body += '<div class="cf-people">' + s.details.map(function(d){
             var cls = s.answerIndex === null ? "is-na" : (d.right ? "is-right" : "is-wrong");
+            var pickTxt = s.multi
+              ? (d.choices || []).map(function(i){ return "ABCDE".charAt(i); }).join(",")
+              : "ABCDE".charAt(d.choice);
             return '<span class="cf-person ' + cls + '">' + esc(d.name) +
-              "<em>" + "ABCD".charAt(d.choice) + "</em></span>";
+              "<em>" + pickTxt + "</em></span>";
           }).join("") + "</div>";
         }
 
@@ -2064,7 +2167,7 @@
     var qs = [["题号", "题干", "正确答案", "有效作答", "答对", "正确率"]];
     o.perQuestion.forEach(function(p){
       qs.push([p.id, stemText(p.stem),
-        p.subjective ? "主观题" : (p.answerIndex === null ? "不可用" : "ABCD".charAt(p.answerIndex)),
+        p.subjective ? "主观题" : (p.multi ? (p.answerIndexes || []).map(function(i){ return "ABCDE".charAt(i); }).join(",") : (p.answerIndex === null ? "不可用" : "ABCDE".charAt(p.answerIndex))),
         p.total, p.subjective ? "—" : p.correct, p.rate]);
     });
     var ws2 = XLSX.utils.aoa_to_sheet(qs);
@@ -2075,7 +2178,7 @@
     o.perQuestion.forEach(function(p){
       (p.details || []).forEach(function(d){
         dt.push([p.id, stemText(p.stem), d.name,
-          p.subjective ? String(d.text == null ? "" : d.text) : "ABCD".charAt(d.choice),
+          p.subjective ? String(d.text == null ? "" : d.text) : (p.multi ? (d.choices || []).map(function(i){ return "ABCDE".charAt(i); }).join(",") : "ABCDE".charAt(d.choice)),
           p.subjective ? "已提交" : (p.answerIndex === null ? "不可用" : (d.right ? "正确" : "错误"))]);
       });
     });
@@ -2115,9 +2218,11 @@
             payload = {questions: d.questions, answers: d.answers};
           } else {
             var qs = [{id: lastStats.qid, stem: lastStats.stem,
-              options: JSON.stringify(lastStats.opts || []), answer_index: lastStats.s.answerIndex}];
+              options: JSON.stringify(lastStats.opts || []), answer_index: lastStats.s.answerIndex,
+              answer_indexes: lastStats.s.answerIndexes || [], multi: !!lastStats.s.multi}];
             var ans = lastStats.s.details.map(function(x){
               var oo = {question_id: lastStats.qid, display_name: x.name, choice: x.choice};
+              if(Array.isArray(x.choices)) oo.choices = x.choices.slice();
               if(x.text != null) oo.text = x.text;
               return oo;
             });
@@ -2177,10 +2282,15 @@
         : Promise.resolve([]),
       c.fetchAllAnswers()
     ]).then(function(r){
-      var keys = {};
-      (r[1] || []).forEach(function(k){ keys[String(k.id)] = k.answer_index; });
+      var keys = {}, keyIdx = {};
+      (r[1] || []).forEach(function(k){
+        keys[String(k.id)] = k.answer_index;
+        keyIdx[String(k.id)] = k.answer_indexes || null;
+      });
       var qs = (r[0] || []).map(function(q){
-        q.answer_index = (keys[String(q.id)] === undefined) ? null : keys[String(q.id)];
+        var kk = String(q.id);
+        q.answer_index = (keys[kk] === undefined) ? null : keys[kk];
+        q.answer_indexes = keyIdx[kk] || (q.answer_index >= 0 ? [q.answer_index] : []);
         return q;
       });
       return {questions: qs, answers: r[2] || []};
@@ -2273,27 +2383,68 @@
   function showIncomingQuestion(q){
     var box = byId("cfLiveQuestion");
     if(!box) return;
+    var opts = parseOptions(q.options);
+    if(state.live.multiFor !== q.id){ state.live.multiPick = []; state.live.multiFor = q.id; }
     if(state.live.currentQ === q.id) return;
     state.live.currentQ = q.id;
-    var opts = parseOptions(q.options);
     var key = submitKeyOf(q.id, (liveIdentity() || {}).room);
     var picked = state.live.submitted[key];
     var answered = picked !== undefined;
     var subjective = opts.length === 0;
-    box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + escStem(q.stem) + "</div>" +
+    var multi = !subjective && (q.multi === true || q.multi === 1 || q.multi === "true" || q.multi === "1");
+    var sel = state.live.multiPick || [];
+    var letters = "ABCDE";
+    var pickedTxt = multi
+      ? (Array.isArray(picked) ? picked.map(function(i){ return letters.charAt(i); }).join("、") : String(picked || ""))
+      : (answered ? letters.charAt(picked) : "");
+    box.innerHTML = '<div class="cf-q-stem">#' + q.id + " " + escStem(q.stem) + (multi ? ' <span class="cf-q-tag">多选</span>' : "") + "</div>" +
       (subjective
         ? ('<label class="cf-field"><span>你的答案（主观题）</span><textarea id="cfSubjAnswer" rows="3" maxlength="1000" placeholder="请用文字作答，提交后不可修改"' + (answered ? " disabled" : "") + '>' + (answered ? esc(String(picked)) : "") + "</textarea></label>" +
           (answered ? '<p class="cf-sub cf-submitted">本题已提交，不可重复作答。</p>'
                     : '<button type="button" class="cf-btn" data-subject="' + q.id + '">提交答案</button>'))
         : (opts.map(function(o, i){
-          var cls = "cf-q-opt" + (answered && picked === i ? " picked" : "");
-          return '<button type="button" class="' + cls + '" data-answer="' + q.id + ":" + i + '"' +
-            (answered ? " disabled" : "") + ">" + "ABCD"[i] + ". " + esc(o) + "</button>";
+          var on2 = multi
+            ? (answered ? (Array.isArray(picked) && picked.indexOf(i) > -1) : sel.indexOf(i) > -1)
+            : (answered && picked === i);
+          var cls = "cf-q-opt" + (on2 ? " picked" : "");
+          var attr = multi ? (' data-mopt="' + q.id + ":" + i + '"') : (' data-answer="' + q.id + ":" + i + '"');
+          return '<button type="button" class="' + cls + '"' + attr + (answered ? " disabled" : "") + ">" + letters.charAt(i) + ". " + esc(o) + "</button>";
         }).join("") +
-        (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + "ABCD".charAt(picked) + "），不可重复作答。</p>" : "")));
+        (multi
+          ? (answered
+              ? '<p class="cf-sub cf-submitted">本题已提交（' + esc(pickedTxt) + '），不可重复作答。</p>'
+              : '<button type="button" class="cf-btn" data-msubmit="' + q.id + '">提交答案（可多选）</button>')
+          : (answered ? '<p class="cf-sub cf-submitted">本题已提交（' + esc(pickedTxt) + '），不可重复作答。</p>' : ""))));
     var mb = state.modal && state.modal.querySelector(".cf-modal-body");
     if(!mb) return;
     mb.onclick = function(e){
+      var mo = e.target.closest ? e.target.closest("[data-mopt]") : null;
+      if(mo){
+        if(mo.disabled) return;
+        var mp = mo.getAttribute("data-mopt").split(":");
+        var mi = parseInt(mp[1], 10);
+        var arr = state.live.multiPick || [];
+        var pos = arr.indexOf(mi);
+        if(pos > -1) arr.splice(pos, 1); else { arr.push(mi); arr.sort(); }
+        state.live.multiPick = arr;
+        state.live.currentQ = null;
+        showIncomingQuestion(q);
+        return;
+      }
+      var ms = e.target.closest ? e.target.closest("[data-msubmit]") : null;
+      if(ms){
+        var arr2 = (state.live.multiPick || []).slice().sort();
+        if(!arr2.length){ toast("请选择至少一个选项", "warn"); return; }
+        var k3 = submitKeyOf(ms.getAttribute("data-msubmit"), (liveIdentity() || {}).room);
+        if(state.live.submitted[k3] !== undefined){ toast("本题已提交，不能重复作答", "warn"); return; }
+        cloud().submitAnswer(ms.getAttribute("data-msubmit"), arr2).then(function(){
+          state.live.submitted[k3] = arr2; saveSubmitted();
+          toast("已提交答案，本题不可重复作答");
+          state.live.currentQ = null;
+          showIncomingQuestion(q);
+        }).catch(function(err){ toast(err.message, "warn"); });
+        return;
+      }
       var sb = e.target.closest ? e.target.closest("[data-subject]") : null;
       if(sb){
         var ta = byId("cfSubjAnswer");
@@ -2320,7 +2471,7 @@
       cloud().submitAnswer(parts[0], parseInt(parts[1], 10)).then(function(){
         state.live.submitted[k] = parseInt(parts[1], 10);
         saveSubmitted();
-        toast("已提交答案 " + "ABCD"[parseInt(parts[1], 10)] + "，本题不可重复作答");
+        toast("已提交答案 " + letters.charAt(parseInt(parts[1], 10)) + "，本题不可重复作答");
         state.live.currentQ = null;
         showIncomingQuestion(q);
       }).catch(function(err){ toast(err.message, "warn"); });

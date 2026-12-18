@@ -199,7 +199,7 @@
     /* 空作答 */
     var s3 = CF.statsOf([], 2);
     eq("统计", "空作答有效数为 0", s3.total, 0);
-    eq("统计", "空作答四选项全 0", s3.counts.join(","), "0,0,0,0");
+    eq("统计", "空作答五个选项全 0", s3.counts.join(","), "0,0,0,0,0");
     eq("统计", "空作答明细为空", s3.details.length, 0);
 
     /* 非法选项 */
@@ -437,6 +437,24 @@
     eq("主观题", "总览：主观题 rate 为 —", o.perQuestion[1].rate, "—");
   }
 
+  /* ---------------- 多选题 ---------------- */
+  function testMulti(CF){
+    var rows = [
+      {id: 1, display_name: "张三", choice: null, choices: [0, 2]},
+      {id: 2, display_name: "李四", choice: null, choices: [0]},
+      {id: 3, display_name: "王五", choice: null, choices: [0, 2]}
+    ];
+    var s = CF.statsOf(rows, -2, [0, 2]);
+    eq("多选", "有效作答 3 人", s.total, 3);
+    eq("多选", "答对 2 人（全选对才算对）", s.correct, 2);
+    eq("多选", "选项人数按人次累加", s.counts.slice(0, 3).join(","), "3,0,2");
+    ok("多选", "标记为多选", s.multi === true);
+    eq("多选", "答案集合回传", (s.answerIndexes || []).join(","), "0,2");
+    var wrong = CF.statsOf([{id: 1, display_name: "赵六", choice: null, choices: [0, 1]}], -2, [0, 2]);
+    eq("多选", "错选一项判错", wrong.correct, 0);
+    eq("多选", "未选任何项不计入有效作答", CF.statsOf([{id: 1, display_name: "钱七", choice: null, choices: []}], -2, [0, 2]).total, 0);
+  }
+
   function run(){
     rows = []; pass = 0; fail = 0;
     var CF = window.ClassFlow;
@@ -450,6 +468,7 @@
       testDedup(CF);
       testStem(CF);
       testSubjective(CF);
+      testMulti(CF);
     } catch(e){
       ok("套件", "执行期间未抛异常", false, e && e.message);
     }

@@ -136,22 +136,37 @@
     if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可发布题目"));
     var stem = trim(q && q.stem).slice(0, 400000);
     if(!stem) return Promise.reject(new Error("题干不能为空"));
+    var rawIdx = Array.isArray(q && q.answer_indexes)
+      ? q.answer_indexes.map(function(x){ return parseInt(x, 10); }).filter(function(x){ return x >= 0 && x < 5; })
+      : [];
+    var multi = !!(q && q.multi) || rawIdx.length > 1;
+    var ai = (q && q.answer_index === -1) ? -1
+      : (q && q.answer_index === -2) ? -2
+      : (parseInt(q && q.answer_index, 10) >= 0 ? parseInt(q && q.answer_index, 10) : 0);
+    if(ai === -2 || multi){
+      multi = true; ai = -2;
+      if(!rawIdx.length) rawIdx = [0];
+    } else if(ai >= 0 && !rawIdx.length){
+      rawIdx = [ai];
+    }
     var row = {
       id: nextQuestionId(), room: room(), stem: stem,
       options: JSON.stringify((q.options || []).map(function(o){ return trim(o).slice(0, 120); }).filter(Boolean)),
-      answer_index: (q.answer_index === -1 || q.answer_index === null || q.answer_index === undefined) ? -1 : (parseInt(q.answer_index, 10) >= 0 ? parseInt(q.answer_index, 10) : 0),
+      answer_index: ai,
+      answer_indexes: rawIdx,
+      multi: multi,
       explanation: trim(q.explanation || "").slice(0, 500),
       published: true, created_at: nowIso()
     };
     db.questions.push(row); save();
-    return resp([{id: row.id, stem: row.stem, options: row.options, published: row.published, created_at: row.created_at}]);
+    return resp([{id: row.id, stem: row.stem, options: row.options, multi: multi, published: row.published, created_at: row.created_at}]);
   }
   function fetchQuestions(sinceId){
     var n = parseInt(sinceId, 10) || 0;
     return resp(db.questions.filter(function(q){ return q.room === room() && q.published && q.id > n; })
       .sort(function(a, b){ return a.id - b.id; })
       .map(function(q){
-        return {id: q.id, room: q.room, stem: q.stem, options: q.options, published: q.published, created_at: q.created_at};
+        return {id: q.id, room: q.room, stem: q.stem, options: q.options, multi: !!q.multi, published: q.published, created_at: q.created_at};
       }));
   }
   function withdrawQuestion(id){
@@ -164,21 +179,32 @@
     if(!identity()) return Promise.reject(new Error("请先进入课堂"));
     var qid = parseInt(questionId, 10);
     if(!qid) return Promise.reject(new Error("作答无效"));
+    var isMulti = Array.isArray(choice);
     var isText = typeof choice === "string";
-    var idx = isText ? null : parseInt(choice, 10);
-    if(!isText && !(idx >= 0 && idx < 4)) return Promise.reject(new Error("作答无效"));
-    var text = isText ? trim(choice).slice(0, 1000) : null;
-    if(isText && !text) return Promise.reject(new Error("答案不能为空"));
-    var row = {id: ++db.seq, question_id: qid, room: room(), display_name: identity().nickname, choice: idx, text: text, created_at: nowIso()};
+    var choices = null, idx = null, text = null;
+    if(isMulti){
+      choices = choice.map(function(x){ return parseInt(x, 10); })
+        .filter(function(x, i, a){ return x >= 0 && x < 5 && a.indexOf(x) === i; })
+        .sort();
+      if(!choices.length) return Promise.reject(new Error("作答无效"));
+    } else if(isText){
+      text = trim(choice).slice(0, 1000);
+      if(!text) return Promise.reject(new Error("答案不能为空"));
+    } else {
+      idx = parseInt(choice, 10);
+      if(!(idx >= 0 && idx < 5)) return Promise.reject(new Error("作答无效"));
+    }
+    var row = {id: ++db.seq, question_id: qid, room: room(), display_name: identity().nickname,
+      choice: idx, choices: choices, text: text, created_at: nowIso()};
     db.answers.push(row); save();
-    return resp([{id: row.id, question_id: qid, choice: idx, text: text, created_at: row.created_at}]);
+    return resp([{id: row.id, question_id: qid, choice: idx, choices: choices, text: text, created_at: row.created_at}]);
   }
   function fetchAnswers(questionId){
     return resp(db.answers.filter(function(a){
       return a.room === room() && a.question_id === parseInt(questionId, 10);
     }).sort(function(a, b){ return a.id - b.id; })
       .map(function(a){
-        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, text: a.text != null ? a.text : null, created_at: a.created_at};
+        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, choices: a.choices || null, text: a.text != null ? a.text : null, created_at: a.created_at};
       }));
   }
   /* 教师专用取答案：学生身份调用会拒绝，模拟云端列级权限 42501 */
@@ -186,13 +212,13 @@
     if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可读取正确答案"));
     var q = db.questions.filter(function(x){ return String(x.id) === String(questionId); })[0];
     if(!q) return Promise.reject(new Error("题目不存在"));
-    return resp({id: q.id, answer_index: q.answer_index, explanation: q.explanation || ""});
+    return resp({id: q.id, answer_index: q.answer_index, answer_indexes: q.answer_indexes || (q.answer_index >= 0 ? [q.answer_index] : []), multi: !!q.multi, explanation: q.explanation || ""});
   }
   /* 教师专用：全部题目的答案键 */
   function fetchQuestionKeys(){
     if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可读取正确答案"));
     return resp(db.questions.slice().sort(function(a, b){ return a.id - b.id; })
-      .map(function(q){ return {id: q.id, answer_index: q.answer_index}; }));
+      .map(function(q){ return {id: q.id, answer_index: q.answer_index, answer_indexes: q.answer_indexes || (q.answer_index >= 0 ? [q.answer_index] : []), multi: !!q.multi}; }));
   }
   /* 教师专用：全部作答 */
   function fetchAllAnswers(){
@@ -200,7 +226,7 @@
     return resp(db.answers.filter(function(a){ return a.room === room(); })
       .sort(function(a, b){ return a.id - b.id; })
       .map(function(a){
-        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, text: a.text != null ? a.text : null, created_at: a.created_at};
+        return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, choices: a.choices || null, text: a.text != null ? a.text : null, created_at: a.created_at};
       }));
   }
   function poll(task, ms){

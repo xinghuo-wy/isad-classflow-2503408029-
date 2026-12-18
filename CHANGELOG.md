@@ -461,3 +461,14 @@ node tools/run-tests.js
 - **文档**：`04` §3.3、`05` 说明、`05` 截图 README、`06` TC-A4-03 / D-16、`07` 目录表 已同步。
 
 ---
+
+## 44. 本次提交 feat: 选择题支持单选/多选切换，多选全链路适配
+
+- **需求**：选择题区分单选与多选；在「正确选项」处增加「单选 / 多选」切换按钮，再选正确选项。
+- **出题端**：新增「答题方式」分段按钮（单选 / 多选）；正确选项 A–E 单选时单选、多选时多选；原「正确答案」下拉移除（由按钮组统一）。入库：单选 `answer_index=i, answer_indexes=[i], multi=false`；多选 `answer_index=-2, answer_indexes=[…], multi=true`；判断题/主观题不变。
+- **数据层（mock）**：`publishQuestion` 支持 `multi` / `answer_indexes`；`fetchQuestions` 返回 `multi`；`fetchQuestionKeys` 返回 `answer_indexes` / `multi`；`submitAnswer` 支持数组（存 `choices`）；`fetchAnswers` / `fetchAllAnswers` 返回 `choices`。（真实云端表需新增 `multi`、`answer_indexes`、`choices` 三列，演示走 mock）
+- **学生端**：多选题可勾选多项，点「提交答案（可多选）」提交；提交后不可改；题目卡片显示「多选」标签。
+- **统计与导出**：`statsOf(rows, answerIndex, answerIndexes)` 增加多选分支——全选对且不多选才算对，counts 按选择人次累加（统一 5 槽支持 E）；统计页正确答案显示字母组、条形图高亮多个答案、每人色块显示 `A,C`；`overallOf` 透传 `answer_indexes`；归档 perQ / answerRows（含 `choices`）、xlsx 逐题汇总与明细、保存退化 payload 均已适配。
+- **验证**：`node --check`；**167 项**断言失败 0（新增「多选」7 条）；mock 模拟：发布 `multi:true, answer_indexes:[0,2]` → 张三 `[0,2]`、李四 `[0]` → 答案键 `-2/[0,2]` → 统计 `correct=1, counts=[2,0,1,0,0]`。
+
+---
