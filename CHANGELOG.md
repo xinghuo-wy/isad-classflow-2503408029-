@@ -864,3 +864,17 @@ node tools/run-tests.js
 - **验证**：206 项断言通过；独立服务器（18094）无头 Chrome 实测：插件模式 iframe 内 `#cfDock` 0、`.cf-modal` 0，外层输入「王宇」→ 已进入课堂；直接打开 `html教材/index.html` 数据层 `config.http=true` 且有 `fetchRosterNames`，输入「周振豪」→ 已进入课堂。
 - **文档**：`04` 学生端进入校验段、`05` 说明「六·补」新增行、`06` 缺陷 D-27、`CHANGELOG` 本节；交付物目录已同步。
 
+---
+
+## 79. 本次提交 fix: 全班答题总览随时可保存，不再依赖先保存单题答题统计
+
+- **现象**：在「全班答题总览」点「保存到答题记录」会提示「暂无可保存的统计」，必须先打开某一题的「本题答题情况」并保存过统计后才能保存；「还没有人作答」时总览甚至没有保存按钮。
+- **原因**：总览的保存按钮复用了 `data-cf-modal="saveStats"` → `saveStatsToFolder()`，该函数依赖 `lastStats`（只在 `showStats()` 打开单题统计时才赋值）。
+- **修复**（`classflow.js`）：
+  - 新增 `saveOverallToFolder()` 与操作分发 `saveOverall`：点击时优先 `collectAll()` 重新拉取全部题目 + 答案键 + 全部作答（失败则用总览已缓存的 `lastOverall.data`），直接写入两份答题记录 xlsx，不读取 `lastStats`；
+  - 抽取共用写入函数 `writeAnswerRecords(XLSX, payload, room)`（选择判断三表 + 主观题按人统计；无题目 / 无作答时也生成仅表头或「暂无作答」文件），`saveStatsToFolder()` 改为调用它，行为不变；
+  - `openOverallPanel()` 在加载中、暂无作答、汇总失败、正常结果四种状态都保留「保存到答题记录」按钮（`data-cf-modal="saveOverall"`）；空状态文案提示可直接保存生成空表头文件；
+  - 导出 `ClassFlow.saveOverallToFolder` 便于检查。
+- **验证**：206 项断言通过；独立服务器（18095）无头 Chrome 实测：① 不打开单题统计，直接打开总览点保存 → toast「已保存 答题记录：答题记录-ISAD-选择判断.xlsx（1 题 · 1 人）、答题记录-ISAD-主观题.xlsx（主观题 0 道 · 0 人作答）」；② `POST /api/admin/clear` 清空题目与作答后，总览显示「还没有人作答」且保留保存按钮，点击生成 0 题 0 人的两份 xlsx。测试前备份、测试后已还原用户 `答题记录/`。
+- **文档**：`04` 答题记录段、`05` 说明「六·补」新增行、`06` 缺陷 D-28、`CHANGELOG` 本节；交付物目录已同步。
+

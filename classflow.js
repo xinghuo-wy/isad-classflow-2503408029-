@@ -785,6 +785,7 @@
       else if(a === "liveRetry") retryLiveSync();
       else if(a === "overall") openOverallPanel();
       else if(a === "saveStats") saveStatsToFolder();
+      else if(a === "saveOverall") saveOverallToFolder();
       else if(a === "save") openUploadModal();
       else if(a === "saveRepo"){
         var ow = byId("cfRepoOwner"), nm = byId("cfRepoName");
@@ -2514,39 +2515,65 @@
             });
             payload = {questions: qs, answers: ans};
           }
-          /* 选择/判断题一份（原三表格式），主观题单独一份（只记发布数与作答数） */
-          var allQ = payload.questions || [];
-          var allA = payload.answers || [];
-          var objQs = allQ.filter(function(q){ return parseInt(q.answer_index, 10) !== -1; });
-          var objIds = {};
-          objQs.forEach(function(q){ objIds[String(q.id)] = true; });
-          var objAns = allA.filter(function(a){ return objIds[String(a.question_id)]; });
-          var subQs = allQ.filter(function(q){ return parseInt(q.answer_index, 10) === -1; });
-          var subAns = allA.filter(function(a){ return !objIds[String(a.question_id)]; });
+          return writeAnswerRecords(XLSX, payload, room);
+        });
+      });
+    }).catch(function(err){
+      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("答题记录"); return; }
+      toast("写入失败：" + (err.message || ""), "warn");
+    });
+  }
 
-          var o = overallOf(objQs, objAns);
-          var objFile = "答题记录-" + room + "-选择判断.xlsx";
-          var b64Obj = buildRecordsXlsx(XLSX, room, {questions: objQs, answers: objAns}, o);
+  /* 生成并写入答题记录两份 xlsx（选择判断 / 主观题）：
+     选择/判断题一份（原三表格式），主观题单独一份（只记发布数与作答数）。
+     返回写入 Promise；无题目 / 无作答时也会生成仅含表头（或「暂无作答」）的文件。 */
+  function writeAnswerRecords(XLSX, payload, room){
+    var allQ = payload.questions || [];
+    var allA = payload.answers || [];
+    var objQs = allQ.filter(function(q){ return parseInt(q.answer_index, 10) !== -1; });
+    var objIds = {};
+    objQs.forEach(function(q){ objIds[String(q.id)] = true; });
+    var objAns = allA.filter(function(a){ return objIds[String(a.question_id)]; });
+    var subQs = allQ.filter(function(q){ return parseInt(q.answer_index, 10) === -1; });
+    var subAns = allA.filter(function(a){ return !objIds[String(a.question_id)]; });
 
-          /* 主观题按人统计：每人答过几道主观题（同题去重），总题数 = 主观题发布数 */
-          var subMap = {}, subOrder = [];
-          subQs.forEach(function(q){
-            var rows = subAns.filter(function(a){ return String(a.question_id) === String(q.id); });
-            statsOf(rows, -1).details.forEach(function(d){
-              if(!subMap[d.name]){ subMap[d.name] = 0; subOrder.push(d.name); }
-              subMap[d.name] += 1;
-            });
-          });
-          var subByStudent = subOrder.map(function(n){ return {name: n, answered: subMap[n]}; });
-          var subFile = "答题记录-" + room + "-主观题.xlsx";
-          var b64Sub = buildSubjectiveXlsx(XLSX, room, subQs.length, subByStudent);
+    var o = overallOf(objQs, objAns);
+    var objFile = "答题记录-" + room + "-选择判断.xlsx";
+    var b64Obj = buildRecordsXlsx(XLSX, room, {questions: objQs, answers: objAns}, o);
 
-          var files = {};
-          files[objFile] = {__b64: b64Obj};
-          files[subFile] = {__b64: b64Sub};
-          return writeRecords(RECORD_DIR.answers, files).then(function(res){
-            toast("已保存 " + res.target + "：" + objFile + "（" + o.questionCount + " 题 · " + o.studentCount + " 人）、" + subFile + "（主观题 " + subQs.length + " 道 · " + subByStudent.length + " 人作答）");
-          });
+    /* 主观题按人统计：每人答过几道主观题（同题去重），总题数 = 主观题发布数 */
+    var subMap = {}, subOrder = [];
+    subQs.forEach(function(q){
+      var rows = subAns.filter(function(a){ return String(a.question_id) === String(q.id); });
+      statsOf(rows, -1).details.forEach(function(d){
+        if(!subMap[d.name]){ subMap[d.name] = 0; subOrder.push(d.name); }
+        subMap[d.name] += 1;
+      });
+    });
+    var subByStudent = subOrder.map(function(n){ return {name: n, answered: subMap[n]}; });
+    var subFile = "答题记录-" + room + "-主观题.xlsx";
+    var b64Sub = buildSubjectiveXlsx(XLSX, room, subQs.length, subByStudent);
+
+    var files = {};
+    files[objFile] = {__b64: b64Obj};
+    files[subFile] = {__b64: b64Sub};
+    return writeRecords(RECORD_DIR.answers, files).then(function(res){
+      toast("已保存 " + res.target + "：" + objFile + "（" + o.questionCount + " 题 · " + o.studentCount + " 人）、" + subFile + "（主观题 " + subQs.length + " 道 · " + subByStudent.length + " 人作答）");
+    });
+  }
+
+  /* 全班答题总览保存：不依赖「本题答题统计」是否保存过；任何时候（含暂无作答）
+     点击总览的「保存到答题记录」都会重新拉取全部题目与作答并写入两份 xlsx。 */
+  function saveOverallToFolder(){
+    var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
+    ready.then(function(ok){
+      if(!ok){ openSaveHelp("答题记录"); return; }
+      var cached = (lastOverall && lastOverall.data) ? lastOverall.data : null;
+      return collectAll().then(function(d){ return d; }, function(){ return cached; }).then(function(d){
+        if(!d){ toast("读取答题数据失败，请稍后重试", "warn"); return; }
+        var room = (cloud() && cloud().getIdentity ? (cloud().getIdentity() || {}).room : "") || (lastOverall && lastOverall.room) || "ISAD";
+        return loadXlsxLib().then(function(XLSX){
+          return writeAnswerRecords(XLSX, {questions: d.questions || [], answers: d.answers || []}, room);
         });
       });
     }).catch(function(err){
@@ -2880,17 +2907,19 @@
     });
   }
 
-  /* 全班答题总览：每人一行（答对 / 已答 / 正确率），并按答对数排序 */
+  /* 全班答题总览：每人一行（答对 / 已答 / 正确率），并按答对数排序。
+     底部「保存到答题记录」始终可用（不依赖先打开 / 保存单题答题统计）：
+     加载中、暂无作答、汇总失败、正常结果四种状态都保留该按钮，点击走 saveOverallToFolder()。 */
   function openOverallPanel(){
-    openModal("全班答题总览", '<div class="cf-empty">正在汇总全部作答…</div>',
-      '<button type="button" class="cf-btn" data-cf-modal="saveStats">保存到答题记录</button>' +
-      '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+    var saveBtn = '<button type="button" class="cf-btn" data-cf-modal="saveOverall">保存到答题记录</button>';
+    var backBtn = '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>';
+    openModal("全班答题总览", '<div class="cf-empty">正在汇总全部作答…</div>', saveBtn + backBtn);
     collectAll().then(function(d){
       var o = overallOf(d.questions, d.answers);
       lastOverall = {room: (cloud().getIdentity() || {}).room || "", data: d, overall: o};
       if(!o.studentCount){
-        openModal("全班答题总览", '<div class="cf-empty">还没有人作答。</div>',
-          '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+        openModal("全班答题总览", '<div class="cf-empty">还没有人作答。可直接点下方「保存到答题记录」保存当前答题记录（生成空表头文件）。</div>',
+          saveBtn + backBtn);
         return;
       }
       var totalAns = 0, totalRight = 0;
@@ -2916,12 +2945,10 @@
             "<span>" + (obj ? rate + "%" : "—") + "</span></div></td></tr>";
         }).join("") + "</tbody></table></div>";
       body += '<p class="cf-acc">仅统计已作答的题目；主观题计入已答但不计入正确率。</p>';
-      openModal("全班答题总览", body,
-        '<button type="button" class="cf-btn" data-cf-modal="saveStats">保存到答题记录</button>' +
-        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+      openModal("全班答题总览", body, saveBtn + backBtn);
     }).catch(function(err){
-      openModal("全班答题总览", '<div class="cf-empty">汇总失败：' + esc(err.message || "未知错误") + "</div>",
-        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>');
+      openModal("全班答题总览", '<div class="cf-empty">汇总失败：' + esc(err.message || "未知错误") + "（仍可点下方「保存到答题记录」重新拉取并保存）</div>",
+        saveBtn + backBtn);
     });
   }
   function openStudentPanel(id){
@@ -3935,6 +3962,7 @@
     switchIdentity: function(){ if(!hasCloud()) return; cloud().clearIdentity(); stopLiveSync(); openLiveEntry(); },
     danmakuEffectiveStats: danmakuEffectiveStats,
     rosterNameMatch: rosterNameMatch,
+    saveOverallToFolder: saveOverallToFolder,
     takeFresh: takeFresh
   };
 })();
