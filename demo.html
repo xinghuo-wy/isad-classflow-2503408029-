@@ -3,25 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClassFlow 演示与自测 · 2503408029 王宇</title>
+<title>ClassFlow 课堂互动 · 2503408029 王宇</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  body{margin:0;background:#f6f8f9}
-  .wrap{max-width:980px;margin:0 auto;padding:28px 20px 180px}
-  h1{font-size:22px;margin:0 0 4px}
-  .lead{color:#5b6b73;font-size:13.5px;line-height:1.8;margin:0 0 16px}
-  h2{font-size:15px;margin:28px 0 10px;padding-top:8px;border-top:1px solid #e3eaed}
-  .env{background:#fff;border:1px solid #dde5e8;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.9;color:#4a5a62}
-  .env b{color:#1F6B5C}
-  .env .bad{color:#c0392b;font-weight:600}
-  .card{display:block;background:#fff;border:1px solid #dde5e8;border-radius:12px;padding:14px 18px;text-decoration:none;color:inherit;margin:10px 0;transition:border-color .15s,box-shadow .15s}
-  .card:hover{border-color:#3FA796;box-shadow:0 2px 10px rgba(31,107,92,.08)}
-  .card b{display:block;font-size:15px;color:#12586b;margin-bottom:5px}
-  .card span{font-size:12.5px;color:#5b6b73;line-height:1.7}
-  .hint{font-size:12.5px;color:#4a5a62;line-height:1.85;background:#eef6f8;border-left:4px solid #3FA796;border-radius:8px;padding:10px 14px;margin:10px 0}
-  .hint code,.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#e4eef1;color:#0b5a72;padding:1px 5px;border-radius:4px}
-  .diag{background:#fff;border:1px solid #dde5e8;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.9;color:#4a5a62;font-family:ui-monospace,Consolas,monospace}
-  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+  *{box-sizing:border-box}
+  body{margin:0;background:#f3f7f8;color:#17323b;font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif}
+  body.plugin-on{overflow:hidden}
+  .home{max-width:860px;margin:0 auto;padding:34px 20px 120px}
+  .home-head{margin-bottom:16px}
+  .home-head h1{font-size:24px;margin:0 0 5px;color:#0e2f3a;letter-spacing:.5px}
+  .home-sub{margin:0;color:#5b6b73;font-size:13px}
+  .home-card{background:#fff;border:1px solid #dfe8ea;border-radius:14px;padding:16px 18px;margin:12px 0;box-shadow:0 1px 2px rgba(14,47,58,.04)}
+  .home-card-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  .home-card-head h2{font-size:15px;margin:0;color:#12586b}
+  .home-pill{font-size:11.5px;font-weight:600;padding:2px 10px;border-radius:999px;background:#e3f2ee;color:#1F6B5C}
+  .home-pill.warn{background:#fdf0e3;color:#a35a12}
+  .home-text{font-size:13px;line-height:1.75;color:#49606a;margin:0}
+  .home-note{font-size:12px;line-height:1.7;color:#7a8b92;margin:8px 0 0}
+  .home-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#e4eef1;color:#0b5a72;padding:1px 5px;border-radius:4px}
+  .lan-list{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+  .lan-item{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#f2f8f9;border:1px solid #e1edef;border-radius:10px;padding:8px 12px}
+  .lan-url{font-family:ui-monospace,Consolas,monospace;font-size:15px;font-weight:700;color:#0b5a72;word-break:break-all;flex:1 1 auto}
+  .lan-copy{flex:0 0 auto;padding:5px 12px;font-size:12px}
+  .url-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .url-input{flex:1 1 320px;min-width:0;border:1px solid #cfdde0;border-radius:10px;padding:9px 12px;font-size:13px;color:#17323b;background:#fbfdfd;outline:none;font-family:ui-monospace,Consolas,monospace}
+  .url-input:focus{border-color:#3FA796;box-shadow:0 0 0 3px rgba(63,167,150,.16)}
+  .quick-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .chip{border:1px solid #d5e3e6;background:#fff;color:#2b5560;border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}
+  .chip:hover{border-color:#3FA796;color:#12586b;background:#f0faf8}
+  .home-fold summary{cursor:pointer;font-size:14px;font-weight:700;color:#12586b;list-style:none;user-select:none}
+  .home-fold summary::-webkit-details-marker{display:none}
+  .home-fold summary::before{content:"\25B8";display:inline-block;margin-right:8px;transition:transform .15s;color:#3FA796}
+  .home-fold[open] summary::before{transform:rotate(90deg)}
   .sum{font-size:13px;font-weight:600}
   .sum.is-ok{color:#1F6B5C}
   .sum.is-bad{color:#c0392b}
@@ -31,76 +45,101 @@
   table.res tr:last-child td{border-bottom:0}
   table.res td.no{color:#c0392b}
   table.res td.yes{color:#1F6B5C}
-  .fold{max-height:420px;overflow:auto;border:1px solid #dde5e8;border-radius:10px}
+  .fold{max-height:420px;overflow:auto;border:1px solid #dde5e8;border-radius:10px;margin-top:10px}
   .fold table.res{border:0}
-  ol.check{list-style:none;padding:0;margin:0;background:#fff;border:1px solid #dde5e8;border-radius:12px}
-  ol.check li{display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid #eef2f4;font-size:13px;line-height:1.6}
-  ol.check li:last-child{border-bottom:0}
-  ol.check input{margin-top:3px}
-  ol.check b{color:#12586b}
-  .tip{font-size:12.5px;color:#8a3b31;background:#fdecec;border-left:4px solid #c0392b;border-radius:8px;padding:10px 14px;margin:16px 0}
+  /* 教材插件层：iframe 铺满视口（z-index 低于悬浮条 9000 / 弹窗 9500 / 弹幕 9600） */
+  .plugin{position:fixed;inset:0;z-index:5000;background:#fff}
+  .plugin[hidden]{display:none}
+  .plugin-frame{width:100%;height:100%;border:0;display:block;background:#fff}
+  .plugin-bar{position:fixed;left:18px;bottom:18px;z-index:9100;display:flex;align-items:center;gap:10px;max-width:min(74vw,720px);background:rgba(14,47,58,.93);color:#fff;padding:7px 10px 7px 14px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.22);font-size:12.5px}
+  .plugin-tag{font-weight:700;white-space:nowrap}
+  .plugin-url{opacity:.82;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:44vw;font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
+  .plugin-exit{border:0;border-radius:999px;padding:5px 12px;background:#fff;color:#12586b;font-weight:600;cursor:pointer;font-size:12px;white-space:nowrap}
+  .plugin-exit:hover{background:#e9f5f3}
 </style>
 </head>
 <body>
-<main class="wrap">
-  <h1>ClassFlow 演示与自测</h1>
-  <p class="lead">《信息系统分析与设计》期末上机 · 2503408029 王宇<br>
-  本页是<b>唯一入口</b>：功能验证、194 项自测、演示清单都在这一个页面里。不需要安装 Node、Python 或数据库，双击即可打开；
-  需要「写入固定文件夹」时再由 <span class="mono">启动演示.cmd</span>（静默后台启动，停止用 <span class="mono">停止演示.cmd</span>） / <span class="mono">sh 启动演示.sh</span> 起本地服务。</p>
+<main class="home" id="home">
+  <header class="home-head">
+    <h1>ClassFlow 课堂互动</h1>
+    <p class="home-sub">《信息系统分析与设计》期末上机 · 2503408029 王宇</p>
+  </header>
 
-  <div class="env" id="env">正在检测运行环境…</div>
+  <section class="home-card" id="identityCard">
+    <div class="home-card-head">
+      <h2>身份</h2>
+      <span class="home-pill warn" id="meBadge">未选择</span>
+    </div>
+    <p class="home-text" id="meText">请选择身份进入课堂：学生用于答题 / 签到 / 发弹幕，教师用于发布题目与管理课堂。</p>
+    <div class="home-actions">
+      <button type="button" class="cf-btn" id="btnEnter">选择身份进入课堂</button>
+      <button type="button" class="cf-btn ghost" id="btnSwitch" hidden>切换身份</button>
+    </div>
+  </section>
 
-  <h2>一、功能验证</h2>
-  <p class="hint">本页已加载<b>本地 mock 数据层</b>（不连云端生产库）：身份预置为教师、课堂号 <span class="mono">ISAD</span>，
-  预置 1 道题（正确答案 A）、7 条作答 / 6 个昵称（张三提交两次，末次选 B）、3 条弹幕。
-  点右下角悬浮条「<b>互动</b>」即可验证答题统计、CSV 导出、一键归档、同步降级。</p>
+  <section class="home-card" id="lanCard">
+    <div class="home-card-head">
+      <h2>学生访问地址</h2>
+      <span class="home-pill" id="lanBadge">读取中</span>
+    </div>
+    <div class="lan-list" id="lanList"><p class="home-text">正在读取局域网地址…</p></div>
+    <p class="home-note" id="lanNote"></p>
+  </section>
 
-  <a class="card" href="html教材/index.html">
-    <b>教材首页（基线站点）</b>
-    <span>教师给的原始站点，五类功能（名单 / 考勤 / 上传 / 弹幕 / 练习）都在这里。名单导入演示请从本页进入。</span>
-  </a>
+  <section class="home-card" id="pluginCard">
+    <div class="home-card-head">
+      <h2>教材插件</h2>
+    </div>
+    <p class="home-text">输入教材页面网址，在教材界面上直接使用课堂互动；右下角「互动」悬浮条与弹幕始终浮在教材之上，退出即回到本页。</p>
+    <div class="url-row">
+      <input type="text" class="url-input" id="pluginUrl" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="html教材/index.html 或 https://…">
+      <button type="button" class="cf-btn" id="btnPlugin">以插件模式打开</button>
+    </div>
+    <div class="quick-row" id="quickLinks">
+      <button type="button" class="chip" data-url="html教材/index.html">教材首页</button>
+      <button type="button" class="chip" data-url="html教材/ch01.html">第 1 章</button>
+      <button type="button" class="chip" data-url="html教材/ch02.html">第 2 章</button>
+      <button type="button" class="chip" data-url="html教材/ch03.html">第 3 章</button>
+      <button type="button" class="chip" data-url="html教材/ch04.html">第 4 章</button>
+      <button type="button" class="chip" data-url="html教材/ch05.html">第 5 章</button>
+      <button type="button" class="chip" data-url="html教材/ch06.html">第 6 章</button>
+      <button type="button" class="chip" data-url="html教材/ch07.html">第 7 章</button>
+      <button type="button" class="chip" data-url="html教材/ch08.html">第 8 章</button>
+      <button type="button" class="chip" data-url="html教材/ch09.html">第 9 章</button>
+    </div>
+    <p class="home-note" id="pluginNote">支持本项目内的教材页路径或任意 http(s) 网址；若外部页面空白，通常是该网站禁止被嵌入（X-Frame-Options / CSP）。</p>
+  </section>
 
-  <div class="diag" id="diag">运行自检加载中…</div>
+  <section class="home-card" id="dataCard">
+    <div class="home-card-head">
+      <h2>课堂数据</h2>
+    </div>
+    <div class="home-actions" style="margin-top:0">
+      <button type="button" class="cf-btn ghost" id="clearLive">清理所有交互记录</button>
+      <span class="home-text" id="clearLiveMsg">清空弹幕、已发布题目、答卷与本机作答记录；不影响名单与身份。</span>
+    </div>
+  </section>
 
-  <h2>二、自测（194 项断言）</h2>
-  <p class="hint">断言源只有一份 <span class="mono">test/suite.js</span>，本页在浏览器里直接运行；
-  命令行 <span class="mono">node tools/run-tests.js</span> 跑的是同一个文件，结果必然一致。</p>
-  <div class="bar">
-    <button type="button" class="cf-btn" id="run">运行自测</button>
-    <button type="button" class="cf-btn ghost" id="export">导出结果（Markdown）</button>
-    <span class="sum" id="sum"></span>
-  </div>
-  <div class="fold"><table class="res" id="res"><thead><tr><th>模块</th><th>断言</th><th>结果</th><th>期望 / 实际</th></tr></thead><tbody></tbody></table></div>
-
-  <h2>三、演示检查清单</h2>
-  <ol class="check" id="checklist">
-    <li><input type="checkbox" data-k="S0"><span><b>S0 环境</b>：本页能打开，先弹出「选择身份进入课堂」（学生 / 教师，默认学生）；选择进入后悬浮条出现在右下角，上方自检显示「轮询：运行中」</span></li>
-    <li><input type="checkbox" data-k="S1"><span><b>S1 导入预览</b>：教材首页 → 名单 → 粘贴 <span class="mono">test/fixtures/roster-boundary.csv</span> → 解析，应显示「共 20 行 · 可导入 16 · 跳过 4（重复 2 / 格式 2）」</span></li>
-    <li><input type="checkbox" data-k="S2"><span><b>S2 导入完成</b>：确认导入后<b>先弹出「选择请假人员」</b>；勾选或跳过并确定后，显示「成功 16 行 / 跳过 4 行」+ 逐行原因表；<b>不弹下载</b>，名单已存本机</span></li>
-    <li><input type="checkbox" data-k="S3"><span><b>S3 请假人员选择</b>：在「选择请假人员（导入后必选）」里勾选 1 名学生（可搜索学号/姓名）→ 确定；之后教师端「课堂签到」面板的请假名单应出现该生，也可点「设置请假名单」随时调整</span></li>
-    <li><input type="checkbox" data-k="S4"><span><b>S4 课堂签到与留档</b>：教师端「课堂签到」→「发起签到」→ 学生端「立即签到」（重复签到被拒，请假学生显示无需签到）→ 教师端核对签到 / 请假 / 未签到名单（同一天再次「发起签到」为第 2 次，不继承上次状态；同一浏览器每场次只能为一人签到，教师可「补签 / 撤销」）→「保存签到记录」生成 <span class="mono">签到记录/2026年12月18日签到记录1.html</span>（浏览器打开直接显示签到 / 请假 / 未签到名单）</span></li>
-    <li><input type="checkbox" data-k="S5"><span><b>S5 本题答题情况</b>：本页 → 互动 → 已发布题目 → 答题统计，显示条形图（A 3 / B 2 / C 1 / D 0）、正确率 50%、以及每人选择与对错色块</span></li>
-    <li><input type="checkbox" data-k="S6"><span><b>S6 全班总览与留档</b>：教师端「全班答题总览」看每人已答 / 答对 / 未答与正确率进度条；点「保存答题记录」生成两份 <span class="mono">答题记录/ISAD/答题记录-ISAD-选择判断.xlsx</span>（全班总览 / 逐题汇总 / 答题明细）与 <span class="mono">答题记录-ISAD-主观题.xlsx</span>（主观题发布数与作答数）</span></li>
-    <li><input type="checkbox" data-k="S7"><span><b>S7 归档面板</b>：教师端「结束课堂并归档」，核对六个文件与幂等键</span></li>
-    <li><input type="checkbox" data-k="S8"><span><b>S8 归档落地</b>：点「写入本地目录」，<b>不弹任何窗口</b>，直接生成 <span class="mono">课堂记录/2026-12-11-ISAD/</span> 六个文件</span></li>
-    <li><input type="checkbox" data-k="S9"><span><b>S9 同步降级与恢复</b>：控制台 <span class="mono">CFMock.setFailRate(1)</span> → 状态条 2 秒内变红，约 8 秒后「同步已暂停 + 立即重试」；<b>先执行 <span class="mono">CFMock.setFailRate(0)</span></b> 再点「立即重试」，应回到绿色「同步正常」</span></li>
-    <li><input type="checkbox" data-k="S10"><span><b>S10 自测</b>：本页点「运行自测」，194 项失败 0，导出 Markdown 留档</span></li>
-  </ol>
-
-  <div class="bar">
-    <button type="button" class="cf-btn ghost" id="exportList">导出清单（Markdown）</button>
-    <button type="button" class="cf-btn ghost" id="resetList">清空勾选</button>
-  </div>
-
-  <h2>四、课堂互动数据</h2>
-  <div class="bar">
-    <button type="button" class="cf-btn" id="clearLive">清理所有交互记录</button>
-    <span class="sum" id="clearLiveMsg">清空 mock 的弹幕 / 题目 / 答卷与本机作答记录；不影响名单、身份与配置</span>
-  </div>
-
-  <div class="tip">演示时<b>不要填写 GitHub 令牌</b>：归档用「写入本地目录」，避免投屏泄露凭据。需要展示线上提交时，直接打开仓库网页看 commit 记录。</div>
-  <p class="lead" style="margin-top:14px;font-size:12.5px">数据仓规范与样例：<a href="data/README.md">data/README.md</a> · <span class="mono">data/classroom/2026-12-11-ISAD/</span></p>
+  <details class="home-card home-fold" id="selfTest">
+    <summary>自测（194 项断言）</summary>
+    <div class="home-actions">
+      <button type="button" class="cf-btn" id="run">运行自测</button>
+      <button type="button" class="cf-btn ghost" id="export">导出结果（Markdown）</button>
+      <span class="sum" id="sum"></span>
+    </div>
+    <div class="fold"><table class="res" id="res"><thead><tr><th>模块</th><th>断言</th><th>结果</th><th>期望 / 实际</th></tr></thead><tbody></tbody></table></div>
+  </details>
 </main>
+
+<!-- 教材插件层：进入插件模式时全屏显示教材页，悬浮互动条与弹窗仍由 classflow.js 提供（z-index 更高） -->
+<div id="cfPlugin" class="plugin" hidden>
+  <iframe id="cfPluginFrame" class="plugin-frame" title="教材页面"></iframe>
+  <div class="plugin-bar">
+    <span class="plugin-tag">教材插件模式</span>
+    <span class="plugin-url" id="cfPluginUrl"></span>
+    <button type="button" class="plugin-exit" id="cfPluginExit">退出插件</button>
+  </div>
+</div>
 
 <!-- 本地 mock 数据层必须先于 classflow.js 加载 -->
 <script src="mock/cloud-mock.js"></script>
@@ -110,71 +149,188 @@
 (function(){
   "use strict";
   var CF = window.ClassFlow;
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[c];
+    });
+  }
 
   document.addEventListener("DOMContentLoaded", function(){
-    /* ---------- 环境自检 ---------- */
-    var proto = location.protocol === "file:"
-      ? "file://（双击打开，无本地服务）"
-      : location.protocol.replace(":", "") + "//" + location.host;
-    var storageOk = (function(){ try { localStorage.setItem("__t","1"); localStorage.removeItem("__t"); return true; } catch(e){ return false; } })();
-
-    function renderEnv(){
-      var api = (CF && CF.apiStatus) ? CF.apiStatus() : null;
-      var writeTxt = api && api.available
-        ? "可用，归档将直写项目内 <b>课堂记录/</b>"
-        : "未检测到本地服务，写入时会要求选择一次目录";
-      document.getElementById("env").innerHTML =
-        "运行环境：<b>" + proto + "</b> · 本机存储" + (storageOk ? "可用" : "<span class=\"bad\">不可用（勾选不会保存）</span>") +
-        "<br>写入通道：" + writeTxt +
-        "<br>浏览器：" + navigator.userAgent.replace(/\s+/g, " ");
-    }
-    renderEnv();
-    setTimeout(renderEnv, 1500);
-
-    /* ---------- 运行自检 ---------- */
-    function refreshDiag(){
-      var mock = window.CFMock, api = window.ClassFlowCloud;
+    /* ---------- 身份卡片 ---------- */
+    var meBadge = $("meBadge"), meText = $("meText"), btnEnter = $("btnEnter"), btnSwitch = $("btnSwitch");
+    function renderMe(){
+      var api = window.ClassFlowCloud;
       var id = api && api.getIdentity ? api.getIdentity() : null;
-      var st = mock && mock.stats ? mock.stats() : null;
-      var live = CF && CF.debugLive ? CF.debugLive() : null;
-      var parts = [];
-      parts.push("页面：" + location.pathname);
-      parts.push("cloud-mock.js：" + (mock ? "已加载" : "<span class=\"bad\">未加载</span>"));
-      parts.push("Cloud 接口：" + (api ? "就绪" : "缺失"));
-      parts.push("classflow.js：" + (CF ? "已加载" : "<span class=\"bad\">未加载</span>"));
-      parts.push("身份：" + (id ? (id.role + " / " + id.nickname + " / " + id.room) : "未选择身份（弹窗中选择，或点悬浮条「互动」）"));
-      parts.push("注入失败率：" + (st ? st.failRate : "-"));
-      parts.push("累计请求数：" + (st ? st.calls : "-"));
-      parts.push("轮询：" + (live ? (live.running ? "运行中" : "未运行") : "-"));
-      parts.push("失败计数：" + (live ? live.fails : "-"));
-      document.getElementById("diag").innerHTML = parts.join(" · ");
+      if(id){
+        meBadge.textContent = id.role === "teacher" ? "教师" : "学生";
+        meBadge.className = "home-pill";
+        meText.textContent = "已进入课堂：" + id.nickname + " · 课堂号 " + id.room;
+        btnEnter.textContent = "打开互动面板";
+        btnSwitch.hidden = false;
+      } else {
+        meBadge.textContent = "未选择";
+        meBadge.className = "home-pill warn";
+        meText.textContent = "请选择身份进入课堂：学生用于答题 / 签到 / 发弹幕，教师用于发布题目与管理课堂。";
+        btnEnter.textContent = "选择身份进入课堂";
+        btnSwitch.hidden = true;
+      }
     }
-    refreshDiag();
-    setInterval(refreshDiag, 1500);
+    btnEnter.addEventListener("click", function(){ if(CF && CF.openLive) CF.openLive(); });
+    btnSwitch.addEventListener("click", function(){ if(CF && CF.switchIdentity) CF.switchIdentity(); });
+    renderMe();
+    setInterval(renderMe, 1200);
 
-    /* ---------- 自测 ---------- */
+    /* ---------- 学生访问地址（课堂服务器模式） ---------- */
+    function copyText(text, done){
+      function fallback(){
+        try{
+          var ta = document.createElement("textarea");
+          ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.left = "-9999px";
+          document.body.appendChild(ta); ta.select();
+          var ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          done(!!ok);
+        } catch(e){ done(false); }
+      }
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){ done(true); }, fallback);
+      } else fallback();
+    }
+    function loadLan(){
+      var api = window.ClassFlowCloud;
+      var list = $("lanList"), badge = $("lanBadge"), note = $("lanNote");
+      function localTip(){
+        badge.textContent = "本地模式"; badge.className = "home-pill warn";
+        list.innerHTML = '<p class="home-text">当前为本地演示，没有局域网地址。课堂使用请双击 <span class="mono">启动课堂服务器.cmd</span>，学生端地址会显示在这里。</p>';
+        note.textContent = "";
+      }
+      if(!api || typeof api.getLanInfo !== "function"){ localTip(); return; }
+      api.getLanInfo().then(function(info){
+        var urls = (info && info.urls) || [];
+        if(!urls.length){ localTip(); return; }
+        badge.textContent = "可用"; badge.className = "home-pill";
+        list.innerHTML = urls.map(function(u){
+          return '<div class="lan-item"><code class="lan-url">' + esc(u) + '</code>' +
+            '<button type="button" class="cf-btn ghost lan-copy" data-url="' + esc(u) + '">复制</button></div>';
+        }).join("");
+        note.textContent = "学生与教师机连同一 Wi-Fi / 校园网，在手机或电脑浏览器打开以上地址；有多个地址时选与学生同网段的那个。";
+      }).catch(localTip);
+    }
+    $("lanList").addEventListener("click", function(e){
+      var b = e.target.closest ? e.target.closest(".lan-copy") : null;
+      if(!b) return;
+      var url = b.getAttribute("data-url");
+      copyText(url, function(ok){
+        b.textContent = ok ? "已复制" : "复制失败";
+        setTimeout(function(){ b.textContent = "复制"; }, 1200);
+      });
+    });
+    loadLan();
+
+    /* ---------- 教材插件模式 ---------- */
+    var PLUGIN_KEY = "cf_plugin_last_url_v1";
+    var pluginInput = $("pluginUrl"), pluginNote = $("pluginNote");
+    function normUrl(raw){
+      var v = String(raw == null ? "" : raw).trim();
+      if(!v) return null;
+      try{
+        var u = new URL(v, location.href);
+        if(u.protocol !== "http:" && u.protocol !== "https:" && u.protocol !== "file:") return null;
+        return u.href;
+      } catch(e){ return null; }
+    }
+    function enterPlugin(raw, noHistory){
+      var href = normUrl(raw);
+      if(!href){
+        pluginNote.textContent = "请输入有效的网址：http(s):// 开头，或本项目内的教材页路径（如 html教材/index.html）。";
+        return false;
+      }
+      var rawText = String(raw).trim();
+      $("cfPluginFrame").src = href;
+      $("cfPluginUrl").textContent = rawText;
+      $("cfPlugin").hidden = false;
+      $("home").hidden = true;
+      document.body.classList.add("plugin-on");
+      pluginNote.textContent = "";
+      try { localStorage.setItem(PLUGIN_KEY, rawText); } catch(e){}
+      if(!noHistory){
+        try { history.replaceState(null, "", "?plugin=" + encodeURIComponent(href)); } catch(e){}
+      }
+      return true;
+    }
+    function exitPlugin(){
+      $("cfPluginFrame").src = "about:blank";
+      $("cfPlugin").hidden = true;
+      $("home").hidden = false;
+      document.body.classList.remove("plugin-on");
+      try { history.replaceState(null, "", location.pathname + location.hash); } catch(e){}
+      renderMe();
+    }
+    $("cfPluginExit").addEventListener("click", function(){ exitPlugin(); pluginInput.focus(); });
+    $("btnPlugin").addEventListener("click", function(){ enterPlugin(pluginInput.value, false); });
+    pluginInput.addEventListener("keydown", function(e){
+      if(e.key === "Enter"){ e.preventDefault(); enterPlugin(pluginInput.value, false); }
+    });
+    $("quickLinks").addEventListener("click", function(e){
+      var b = e.target.closest ? e.target.closest("[data-url]") : null;
+      if(!b) return;
+      pluginInput.value = b.getAttribute("data-url");
+      enterPlugin(pluginInput.value, false);
+    });
+    var savedPlugin = "";
+    try { savedPlugin = localStorage.getItem(PLUGIN_KEY) || ""; } catch(e){}
+    pluginInput.value = savedPlugin || "html教材/index.html";
+    var qs = {};
+    try {
+      (location.search || "").replace(/^\?/, "").split("&").forEach(function(kv){
+        if(!kv) return;
+        var p = kv.split("=");
+        qs[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || "").replace(/\+/g, " "));
+      });
+    } catch(e){}
+    if(qs.plugin){ pluginInput.value = qs.plugin; enterPlugin(qs.plugin, true); }
+
+    /* ---------- 清理交互记录 ---------- */
+    $("clearLive").addEventListener("click", function(){
+      var msg = $("clearLiveMsg");
+      var api = window.ClassFlowCloud;
+      var id = api && api.getIdentity ? api.getIdentity() : null;
+      var st = window.CFMock && window.CFMock.stats ? window.CFMock.stats() : null;
+      var isServer = !!(st && st.server);
+      if(isServer && (!id || id.role !== "teacher")){
+        msg.textContent = "请先以教师身份进入课堂，再清理交互记录。";
+        return;
+      }
+      if(!window.confirm("清理所有交互记录？\n\n将清空：弹幕、已发布题目、答卷以及本机作答记录。\n不会影响：名单、身份与配置。")) return;
+      var r = (CF && CF.clearInteractionData) ? CF.clearInteractionData() : null;
+      msg.textContent = (r && r.mock)
+        ? "已清理：弹幕 / 题目 / 答卷已清空，本机作答记录已移除"
+        : "已清理本机交互记录（仅本地）";
+    });
+
+    /* ---------- 自测（默认折叠） ---------- */
     var last = null;
     function render(r){
       var tb = document.querySelector("#res tbody");
-      var sum = document.getElementById("sum");
+      var sum = $("sum");
       if(r.error){
-        tb.innerHTML = '<tr><td colspan="4" class="no">' + r.error + "</td></tr>";
+        tb.innerHTML = '<tr><td colspan="4" class="no">' + esc(r.error) + "</td></tr>";
         sum.className = "sum is-bad";
         sum.textContent = "无法运行";
         return;
       }
       tb.innerHTML = r.rows.map(function(x){
-        return "<tr><td>" + x.module + "</td><td>" + x.name + "</td>" +
+        return "<tr><td>" + esc(x.module) + "</td><td>" + esc(x.name) + "</td>" +
           '<td class="' + (x.ok ? "yes" : "no") + '">' + (x.ok ? "通过" : "失败") + "</td>" +
-          "<td>" + (x.ok ? x.expect : "期望 " + x.expect + " / 实际 " + x.actual) + "</td></tr>";
+          "<td>" + esc(x.ok ? x.expect : "期望 " + x.expect + " / 实际 " + x.actual) + "</td></tr>";
       }).join("");
       sum.className = "sum " + (r.failed ? "is-bad" : "is-ok");
       sum.textContent = "共 " + r.total + " 项 · 通过 " + r.passed + " · 失败 " + r.failed;
     }
     function runNow(){ last = window.CF_SUITE.run(); render(last); }
-    document.getElementById("run").addEventListener("click", runNow);
-
-    document.getElementById("export").addEventListener("click", function(){
+    $("run").addEventListener("click", runNow);
+    $("export").addEventListener("click", function(){
       if(!last || last.error){ alert("请先运行自测"); return; }
       var lines = ["# ClassFlow 自测结果", "",
         "- 时间：" + last.at, "- 环境：" + navigator.userAgent, "- 入口：" + location.href, "",
@@ -192,47 +348,12 @@
       setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
     });
 
-    /* ---------- 检查清单 ---------- */
-    var KEY = "isad_demo_checklist_v2";
-    var boxes = [].slice.call(document.querySelectorAll("#checklist input[type=checkbox]"));
-    var saved = {};
-    try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch(e){ saved = {}; }
-    boxes.forEach(function(b){
-      b.checked = !!saved[b.getAttribute("data-k")];
-      b.addEventListener("change", function(){
-        var o = {};
-        boxes.forEach(function(x){ o[x.getAttribute("data-k")] = x.checked; });
-        try { localStorage.setItem(KEY, JSON.stringify(o)); } catch(e){}
-      });
-    });
-    document.getElementById("exportList").addEventListener("click", function(){
-      var lines = ["# 演示检查清单", "", "- 运行环境：" + proto, "- 浏览器：" + navigator.userAgent, ""];
-      boxes.forEach(function(b){
-        lines.push("- [" + (b.checked ? "x" : " ") + "] " + b.parentNode.textContent.trim());
-      });
-      var blob = new Blob(["\uFEFF" + lines.join("\n")], {type: "text/markdown;charset=utf-8"});
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url; a.download = "演示检查清单.md";
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
-    });
-    document.getElementById("resetList").addEventListener("click", function(){
-      boxes.forEach(function(b){ b.checked = false; });
-      try { localStorage.removeItem(KEY); } catch(e){}
-    });
-    document.getElementById("clearLive").addEventListener("click", function(){
-      if(!window.confirm("清理所有交互记录？\n\n将清空：弹幕、已发布题目、答卷（mock 数据）以及本机作答记录。\n不会影响：名单、身份、仓库配置。")) return;
-      var r = (CF && CF.clearInteractionData) ? CF.clearInteractionData() : null;
-      var msg = document.getElementById("clearLiveMsg");
-      if(msg) msg.textContent = (r && r.mock)
-        ? "已清理：弹幕 / 题目 / 答卷已清空，本机作答记录已移除"
-        : "已清理本机交互记录（仅本地；云端数据未改动）";
-      if(typeof refreshDiag === "function") refreshDiag();
-    });
-
-    /* ?auto=1 自动运行，便于直接截图留证 */
-    if(/[?&]auto=1/.test(location.search)) setTimeout(runNow, 200);
+    /* ?auto=1 自动展开自测并运行，便于截图留证 */
+    if(/[?&]auto=1/.test(location.search)){
+      var det = $("selfTest");
+      if(det) det.open = true;
+      setTimeout(runNow, 200);
+    }
   });
 })();
 </script>

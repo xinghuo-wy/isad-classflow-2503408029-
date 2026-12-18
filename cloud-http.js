@@ -171,6 +171,13 @@
     return function(){ stopped = true; clearInterval(timer); };
   }
 
+  /* 局域网信息：首页「学生访问地址」用，返回 {port, ips, urls} */
+  function getLanInfo(){
+    return api("GET", "/lan").catch(function(){
+      return {port: 0, ips: [], urls: []};
+    });
+  }
+
   window.ClassFlowCloud = {
     config: {defaultRoom: "ISAD", pollMs: 2000, mock: false, http: true},
     ready: function(){ return Promise.resolve(true); },
@@ -194,6 +201,7 @@
     submitCheckin: submitCheckin,
     fetchCheckins: fetchCheckins,
     markCheckin: markCheckin,
+    getLanInfo: getLanInfo,
     poll: poll
   };
 

@@ -34,7 +34,7 @@
 
 ## 怎么运行（零依赖，不需要 Python / Node）
 
-1. 双击 `demo.html`：唯一入口，含环境自检、本地 mock（点悬浮条「互动」）、194 项自测、演示清单。
+1. 双击 `demo.html`：课堂主页，选择身份进入（本地 mock，右下角悬浮条「互动」）、查看学生访问地址、教材插件（输入网址在教材页上使用互动）、页尾折叠 194 项自测。
 2. 若浏览器限制 `file://` 脚本加载，双击 `启动演示.cmd`（Windows，用系统自带 PowerShell 起静态服务并开浏览器）或 `sh 启动演示.sh`（macOS / Linux，需 Python 3）。
 3. 开发期复算断言：`node tools/run-tests.js`，跑的是与页面同一份 `test/suite.js`。
 

@@ -3452,6 +3452,9 @@
     },
     verifyTeacherCode: verifyTeacherCode,
     defaultTeacherCode: function(){ return DEFAULT_TEACHER_CODE; },
+    /* 供课堂主页按钮调用：打开互动（无身份先弹身份选择）；切换身份先清空当前身份 */
+    openLive: function(){ if(liveIdentity()) openLivePanel(); else openLiveEntry(); },
+    switchIdentity: function(){ if(!hasCloud()) return; cloud().clearIdentity(); stopLiveSync(); openLiveEntry(); },
     takeFresh: takeFresh
   };
 })();

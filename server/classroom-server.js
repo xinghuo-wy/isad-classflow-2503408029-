@@ -104,6 +104,16 @@ function parseOpts(raw){
 var api = {};
 api["GET /api/ping"] = function(){ return {pong: true, time: nowIso()}; };
 
+/* 首页展示「学生访问地址」：返回本机全部局域网 IPv4 对应的学生端网址 */
+api["GET /api/lan"] = function(){
+  var ips = lanAddresses();
+  return {
+    port: PORT,
+    ips: ips,
+    urls: ips.map(function(ip){ return "http://" + ip + ":" + PORT + "/demo.html"; })
+  };
+};
+
 /* --- 弹幕 --- */
 api["POST /api/danmaku"] = function(req, body){
   var content = trim(body.content).slice(0, 200);

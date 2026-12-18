@@ -358,6 +358,7 @@
     submitCheckin: submitCheckin,
     fetchCheckins: fetchCheckins,
     markCheckin: markCheckin,
+    getLanInfo: function(){ return Promise.resolve({port: 0, ips: [], urls: []}); },
     poll: poll
   };
 
