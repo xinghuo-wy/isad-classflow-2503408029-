@@ -850,3 +850,17 @@ node tools/run-tests.js
 - **验证**：206 项断言通过；在运行中的 8080 上用无头 Chrome 实测：正常数据层输入名单内「王宇」→ 进入成功；删除 `ClassFlowCloud.fetchRosterNames` 模拟旧缓存后输入「周振豪」→ 兜底直连 `/api/roster` 进入成功。
 - **文档**：`04` 学生端进入校验段、`05` 说明「六·补」名单校验行、`06` 缺陷 D-26、`CHANGELOG` 本节；交付物目录已同步。
 
+---
+
+## 78. 本次提交 fix: 教材插件模式 / 教材页内学生端误报未导入名单
+
+- **现象**：学生以插件模式进入教材（`demo.html?plugin=html教材/index.html`）或在教材页内选择学生身份，输入名单内姓名仍提示「教师尚未导入名单」无法进入。
+- **原因**：教材页本身带了 `<script src="../classflow-cloud.js"></script>` + `classflow.js`。① 在 demo.html 插件 iframe 中，内层教材页又初始化了一套悬浮条与身份选择弹窗（使用旧云端适配层 `classflow-cloud.js`，无 `fetchRosterNames`，本机名单为空 → 误报未导入名单）；② 直接打开 `http://<教师机IP>:8080/html教材/index.html` 时也走旧云端层，且 `cloud-http.js` 的接口路径 `api/...` 相对子目录会解析到 `/html教材/api/...`。
+- **修复**：
+  - `classflow.js`：新增 `inDemoPluginFrame()`（仅当位于父页面 `#cfPluginFrame` 内），初始化前判断并直接返回，插件模式只保留外层 demo.html 一套互动；直接打开教材页仍正常初始化为服务器数据层；
+  - `server/classroom-server.js`：所有 `.html` 响应统一处理——`demo.html` 替换 mock 为 `cloud-http.js`，其余页面把 `classflow-cloud.js` 替换为 `cloud-http.js`（仍为 `no-store`）；
+  - `cloud-http.js`：按自身脚本 URL 计算 `API_BASE`（`fetch(API_BASE + "api" + path)`），子目录页面也能请求根目录 `/api/*`；
+  - `classflow.js` `fetchRosterForEntry()` 兜底请求改为 `BASE + "api/roster"`。
+- **验证**：206 项断言通过；独立服务器（18094）无头 Chrome 实测：插件模式 iframe 内 `#cfDock` 0、`.cf-modal` 0，外层输入「王宇」→ 已进入课堂；直接打开 `html教材/index.html` 数据层 `config.http=true` 且有 `fetchRosterNames`，输入「周振豪」→ 已进入课堂。
+- **文档**：`04` 学生端进入校验段、`05` 说明「六·补」新增行、`06` 缺陷 D-27、`CHANGELOG` 本节；交付物目录已同步。
+

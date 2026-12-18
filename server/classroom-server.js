@@ -404,14 +404,20 @@ function serveStatic(req, res, pathname){
   fs.stat(file, function(err, st){
     if(err || !st.isFile()){ res.writeHead(404, {"Content-Type": "text/plain; charset=utf-8"}); res.end("Not Found"); return; }
     var ext = path.extname(file).toLowerCase();
-    /* demo.html 在服务器模式下改用 cloud-http.js 替换 mock/cloud-mock.js */
-    if(rel === "/demo.html"){
+    /* HTML 页面在服务器模式下统一改用本地课堂服务器数据层：
+       - demo.html：mock/cloud-mock.js → cloud-http.js
+       - 教材页 / 其他页面：classflow-cloud.js（旧云端）→ cloud-http.js（本地服务器） */
+    if(ext === ".html"){
       fs.readFile(file, "utf8", function(e2, html){
         if(e2){ res.writeHead(500); res.end("Read error"); return; }
-        var out = html.replace('<script src="mock/cloud-mock.js"></script>', '<script src="cloud-http.js"></script>');
-        if(out === html){
-          out = html.replace("</head>", '<script src="cloud-http.js"></script>\n</head>');
+        var out = html;
+        if(rel === "/demo.html"){
+          out = out.replace('<script src="mock/cloud-mock.js"></script>', '<script src="cloud-http.js"></script>');
+          if(out === html){
+            out = out.replace("</head>", '<script src="cloud-http.js"></script>\n</head>');
+          }
         }
+        out = out.replace(/classflow-cloud\.js/g, "cloud-http.js");
         var buf = Buffer.from(out, "utf8");
         res.writeHead(200, {"Content-Type": MIME[".html"], "Cache-Control": "no-store", "Content-Length": buf.length});
         res.end(buf);

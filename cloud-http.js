@@ -9,6 +9,17 @@
 
   var ID_KEY = "cf_mock_identity_v1";
   var ctl = {calls: 0};
+  /* 接口基址：按 cloud-http.js 自身所在目录计算（根目录部署时为站点根），
+     使教材页等子目录页面（如 /html教材/index.html）也能正确请求 /api/*。 */
+  var API_BASE = (function(){
+    try {
+      var s = document.currentScript;
+      if(!s){ var all = document.getElementsByTagName("script"); s = all[all.length - 1]; }
+      var src = (s && s.src) || "";
+      if(src) return src.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
+    } catch(e){}
+    return "";
+  })();
 
   function trim(v){ return String(v == null ? "" : v).trim(); }
 
@@ -54,7 +65,7 @@
       headers["Content-Type"] = "application/json";
       opt.body = JSON.stringify(body);
     }
-    return fetch("api" + path, opt).catch(function(){
+    return fetch(API_BASE + "api" + path, opt).catch(function(){
       throw new Error("无法连接课堂服务器（请确认教师机服务已启动且在同一网络）");
     }).then(handle);
   }

@@ -1363,7 +1363,7 @@
     /* 兼容旧缓存的 cloud-http.js（尚无 fetchRosterNames）：课堂服务器模式下直接请求名单接口 */
     var cfg = (hasCloud() && cloud().config) || {};
     if(cfg.http || cfg.mock === false){
-      return fetch("api/roster", {cache: "no-store"}).then(function(r){
+      return fetch(BASE + "api/roster", {cache: "no-store"}).then(function(r){
         return r.json().catch(function(){ return {ok: false, error: "HTTP " + r.status}; });
       }).then(function(j){
         if(!j || !j.ok) throw new Error((j && j.error) || "无法读取名单");
@@ -3849,8 +3849,21 @@
     else toast("下载失败，请检查浏览器下载权限", "warn");
   }
 
+  /* 是否处于 demo.html 教材插件层的 iframe 中：插件模式下互动由外层页面提供，
+     内层教材页不再初始化第二套悬浮条 / 身份弹窗（否则会与旧版 classflow-cloud.js
+     联动并重复弹出身份选择、误报未导入名单）。 */
+  function inDemoPluginFrame(){
+    try {
+      if(window.self === window.top) return false;
+      var fe = window.frameElement;
+      var pd = window.parent && window.parent.document;
+      return !!(fe && pd && pd.getElementById && pd.getElementById("cfPlugin") && fe.id === "cfPluginFrame");
+    } catch(e){}
+    return false;
+  }
   /* ---------------- 启动 ---------------- */
   document.addEventListener("DOMContentLoaded", function(){
+    if(inDemoPluginFrame()) return;
     var local = loadLocal();
     if(local) state.roster = local;
     else loadFromRepo(true).catch(function(){});
