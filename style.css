@@ -426,7 +426,7 @@ body.cf-lock{overflow:hidden}
 .cf-modal-title{margin:0;font-size:16px;font-weight:700}
 .cf-modal-close{border:0;background:rgba(255,255,255,.16);color:#fff;width:30px;height:30px;border-radius:50%;font-size:20px;line-height:1;cursor:pointer}
 .cf-modal-close:hover{background:rgba(255,255,255,.3)}
-.cf-modal-body{padding:18px 20px;overflow:auto;line-height:1.6;min-height:0}
+.cf-modal-body{padding:18px 20px 26px;overflow:auto;line-height:1.6;min-height:0}
 .cf-modal-foot{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#fbfdfe;flex:none}
 .cf-sub{font-size:13px;color:var(--mute);margin:0 0 12px;line-height:1.7}
 .cf-sub code,.cf-ok code{background:#eef6f8;color:var(--teal);padding:1px 6px;border-radius:4px;font-size:12px}
@@ -616,7 +616,8 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 .cf-text-answer p{margin:0;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 
 /* ---------- 学生端：已发布题目列表（可上下滑动） ---------- */
-.cf-stu-questions{display:flex;flex-direction:column;gap:10px;max-height:44vh;min-height:120px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0}
+/* 学生端题目列表不再单独滚动：由弹窗主体统一滚动，避免嵌套滚动导致最下方题目的提交按钮被列表底边/关闭栏遮住 */
+.cf-stu-questions{display:flex;flex-direction:column;gap:10px;overflow:visible;padding:2px 0 10px}
 /* 关键：禁止卡片在受限高度的 flex 列里被压缩，否则内容溢出会与下一张卡片重叠 */
 .cf-stu-q{flex:0 0 auto;min-height:auto;margin:0}
 .cf-stu-q .cf-subj-input{width:100%}
