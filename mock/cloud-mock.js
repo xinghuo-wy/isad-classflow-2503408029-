@@ -293,7 +293,7 @@
       return c.room === id.room && c.date === d && (c.session || 1) === sess && c.nickname === nm;
     });
     if(exists) return Promise.reject(new Error("本次签到已签到，无需重复签到"));
-    var row = {id: ++db.seq, room: id.room, date: d, session: sess, nickname: nm, status: "signed", created_at: nowIso()};
+    var row = {id: ++db.seq, room: id.room, date: d, session: sess, nickname: nm, status: "signed", manual: false, created_at: nowIso()};
     db.checkins.push(row); save();
     return resp({id: row.id, room: row.room, date: row.date, session: row.session, nickname: row.nickname, status: row.status, created_at: row.created_at});
   }
@@ -305,7 +305,30 @@
       return c.room === room() && c.date === d && (sess === null || (c.session || 1) === sess);
     })
       .sort(function(a, b){ return (a.id || 0) - (b.id || 0); })
-      .map(function(c){ return {id: c.id, room: c.room, date: c.date, session: c.session || 1, nickname: c.nickname, status: c.status, created_at: c.created_at}; }));
+      .map(function(c){ return {id: c.id, room: c.room, date: c.date, session: c.session || 1, nickname: c.nickname, status: c.status, manual: !!c.manual, created_at: c.created_at}; }));
+  }
+
+  /* 教师补签 / 撤销（用于现场更正；补签记录标记 manual:true） */
+  function markCheckin(nickname, present){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可补签或撤销"));
+    ensureCheckin();
+    var d = todayStr();
+    if(db.checkinState.date !== d) return Promise.reject(new Error("今日尚未发起签到"));
+    var sess = db.checkinState.session || 1;
+    var nm = trim(nickname);
+    if(!nm) return Promise.reject(new Error("姓名不能为空"));
+    var idx = -1;
+    db.checkins.forEach(function(c, i){
+      if(c.room === room() && c.date === d && (c.session || 1) === sess && c.nickname === nm) idx = i;
+    });
+    if(present === false){
+      if(idx > -1){ db.checkins.splice(idx, 1); save(); }
+      return resp({ok: true, nickname: nm, present: false});
+    }
+    if(idx > -1) return resp({ok: true, nickname: nm, present: true});
+    db.checkins.push({id: ++db.seq, room: room(), date: d, session: sess, nickname: nm, status: "signed", manual: true, created_at: nowIso()});
+    save();
+    return resp({ok: true, nickname: nm, present: true});
   }
 
   function poll(task, ms){
@@ -348,6 +371,7 @@
     closeCheckin: closeCheckin,
     submitCheckin: submitCheckin,
     fetchCheckins: fetchCheckins,
+    markCheckin: markCheckin,
     poll: poll
   };
 

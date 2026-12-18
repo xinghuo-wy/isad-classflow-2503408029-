@@ -301,11 +301,36 @@
     var sess = (sessionNo === undefined || sessionNo === null || sessionNo === "") ? null : (parseInt(sessionNo, 10) || 1);
     return ensureClient().then(function(c){
       var q = c.database.from("cf_checkins")
-        .select("id, room, date, session, nickname, status, created_at")
+        .select("id, room, date, session, nickname, status, manual, created_at")
         .eq("room", roomOf()).eq("date", d);
       if(sess !== null) q = q.eq("session", sess);
       return q.order("id", {ascending: true}).limit(1000);
     }).then(unwrap);
+  }
+
+  /* 教师补签 / 撤销（补签记录 manual:true） */
+  function markCheckin(nickname, present){
+    if(!state.identity || state.identity.role !== "teacher") return Promise.reject(new Error("仅教师可补签或撤销"));
+    var d = todayStr(), nm = trim(nickname);
+    if(!nm) return Promise.reject(new Error("姓名不能为空"));
+    return getCheckinState().then(function(st){
+      if(st.date !== d) throw new Error("今日尚未发起签到");
+      var sess = st.session || 1;
+      return ensureClient().then(function(c){
+        if(present === false){
+          return c.database.from("cf_checkins").delete()
+            .eq("room", roomOf()).eq("date", d).eq("session", sess).eq("nickname", nm);
+        }
+        return c.database.from("cf_checkins")
+          .select("id").eq("room", roomOf()).eq("date", d).eq("session", sess).eq("nickname", nm).limit(1)
+          .then(unwrap).then(function(rows){
+            if(rows && rows.length) return rows;
+            return c.database.from("cf_checkins")
+              .insert({room: roomOf(), date: d, session: sess, nickname: nm, status: "signed", manual: true})
+              .select("id");
+          }).then(unwrap);
+      }).then(function(){ return {ok: true, nickname: nm, present: present !== false}; });
+    });
   }
 
   /* ---------------- 轮询调度 ---------------- */
@@ -343,6 +368,7 @@
     closeCheckin: closeCheckin,
     submitCheckin: submitCheckin,
     fetchCheckins: fetchCheckins,
+    markCheckin: markCheckin,
     poll: poll
   };
 })();

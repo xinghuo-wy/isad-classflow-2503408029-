@@ -580,3 +580,15 @@ node tools/run-tests.js
 - **文件命名**：`签到记录/<YYYY年M月D日>签到记录<场次>.xlsx`，如 `2026年12月18日签到记录1.xlsx`、`2026年12月18日签到记录2.xlsx`。
 - **验证**：Node 桩实跑 mock：第 1 次发起 → 张三签到 → 结束；第 2 次发起 `session:2`、新场次记录 0 条、张三可再次签到；当日全部记录 `张三:1, 张三:2`；文件名 `2026年12月18日签到记录1.xlsx / …2.xlsx`。`node --check` 三文件通过；182 项断言失败 0。
 - **文档**：`04` §3.3、`05` 说明、`07` 留档目录表、`demo.html` S4 同步。
+
+---
+
+## 56. 本次提交 feat: 签到防代签（同一设备一场次一人）与教师补签/撤销
+
+- **问题**：学生端仅凭昵称识别身份，一个人可切换身份替多名同学签到。
+- **处理**：
+  - **设备绑定**：`classflow.js` 新增 `isad_classflow_checkin_device_v1`（`room|date|session → 昵称`）；学生签到成功后 `claimCheckinDevice()` 记下本机认领，同一浏览器同一场次切换到其他昵称时 `renderStudentCheckin()` 显示「本设备本场次已为「X」签到，不能替其他同学代签」，`doStudentCheckin()` 也在提交前拦截；「清理所有交互记录」会一并清空该键；
+  - **教师补签 / 撤销**：`mock/cloud-mock.js`、`classflow-cloud.js` 增加 `markCheckin(nickname, present)`（仅教师）；签到面板的签到名单加「撤销」、请假/未签到名单加「补签」按钮；补签记录 `manual:true`，`checkinSummary()` / xlsx 备注列标注「教师补签」；
+  - **残余风险如实写入文档**：清缓存 / 无痕 / 换设备仍可绕过，彻底解决需账号认证或现场核对。
+- **验证**：`node --check` 三文件通过；**184 项**断言失败 0（新增 2 条：教师补签备注与 xlsx 标注）；mock 模拟：教师补签张三 `manual:true`，学生身份调用 `markCheckin` 被拒，撤销后记录清空。
+- **文档**：`04` §3.3、`05` 说明、`demo.html` S4、断言数 182→184。

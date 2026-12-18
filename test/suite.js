@@ -488,6 +488,11 @@
     CF.applyLeaveToRoster(ros, {"0": true});
     ok("签到", "请假选择：勾选者置「请假」", ros[0].状态 === "请假" && ros[2].状态 === "正常");
     eq("签到", "请假选择：未勾选的原请假恢复「正常」", ros[1].状态, "正常");
+    var sumM = CF.checkinSummary(roster, [
+      {id: 1, date: "2026-12-18", nickname: "张三", status: "signed", manual: true, created_at: "2026-12-18T09:01:00+08:00"}
+    ], "2026-12-18");
+    ok("签到", "教师补签在名单备注中标明", sumM.signed.some(function(x){ return x.name === "张三" && x.remark.indexOf("教师补签") > -1; }));
+    eq("签到", "xlsx 签到名单备注含「教师补签」", CF.checkinAoa(sumM, "ISAD", "2026-12-18").signed[1][4], "教师补签");
   }
 
   function run(){

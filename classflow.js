@@ -46,6 +46,7 @@
   var GH_BRANCH = "main";
   var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
   var SUBMIT_KEY = "isad_classflow_submitted_v1";
+  var CHECKIN_DEVICE_KEY = "isad_classflow_checkin_device_v1";
   var TEACHER_CODE_KEY = "isad_classflow_teacher_code_v1";
   var DEFAULT_TEACHER_CODE = "123456";
   var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
@@ -810,6 +811,16 @@
       else if(a === "leavePick") openLeavePicker({mode:"adjust"});
       else if(a === "leaveConfirm") confirmLeaveSelection(false);
       else if(a === "leaveSkip") confirmLeaveSelection(true);
+      else if(a === "checkinMark"){
+        var nmM = b.getAttribute("data-name") || "";
+        var presentM = b.getAttribute("data-present") === "1";
+        if(!nmM) return;
+        if(!hasCloud() || typeof cloud().markCheckin !== "function"){ toast("当前数据层不支持补签", "warn"); return; }
+        cloud().markCheckin(nmM, presentM).then(function(){
+          toast(presentM ? ("已为「" + nmM + "」补签") : ("已撤销「" + nmM + "」的签到"));
+          loadCheckinPanel();
+        }).catch(function(err){ toast((err && err.message) || "操作失败", "warn"); });
+      }
       else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -2714,7 +2725,7 @@
       if(window.CFMock && typeof window.CFMock.clear === "function"){ window.CFMock.clear(); out.mock = true; }
     } catch(e){}
     try {
-      [SUBMIT_KEY, "isad_classflow_last_archive_v1"].forEach(function(k){
+      [SUBMIT_KEY, "isad_classflow_last_archive_v1", CHECKIN_DEVICE_KEY].forEach(function(k){
         if(localStorage.getItem(k) !== null){ localStorage.removeItem(k); out.localKeys.push(k); }
       });
     } catch(e){}
@@ -2767,6 +2778,12 @@
      - 请假：名单中状态为「请假」的学生（无需签到）；
      - 未签到：名单中既不签到也非请假的学生；
      - 签到：当日有签到记录的学生（昵称匹配名单姓名；不在名单里的也保留并标「不在名单」）。 */
+  function joinRemark(base, rec){
+    var parts = [];
+    if(base) parts.push(base);
+    if(rec && rec.manual) parts.push("教师补签");
+    return parts.join("；");
+  }
   function checkinSummary(rosterStudents, records, date){
     var list = Array.isArray(rosterStudents) ? rosterStudents : [];
     var recs = (records || []).filter(function(r){ return !date || r.date === date; });
@@ -2784,7 +2801,7 @@
       if(!nm) return;
       if(signMap[nm]){
         inRoster[nm] = true;
-        signed.push({name: nm, sid: trim(st.学号 || ""), time: signMap[nm].created_at || "", remark: trim(st.备注 || "")});
+        signed.push({name: nm, sid: trim(st.学号 || ""), time: signMap[nm].created_at || "", remark: joinRemark(trim(st.备注 || ""), signMap[nm])});
       } else if(trim(st.状态 || "") === "请假"){
         leave.push({name: nm, sid: trim(st.学号 || ""), remark: trim(st.备注 || "")});
       } else {
@@ -2793,7 +2810,7 @@
     });
     signOrder.forEach(function(nm){
       if(inRoster[nm]) return;
-      signed.push({name: nm, sid: "", time: signMap[nm].created_at || "", remark: "不在名单"});
+      signed.push({name: nm, sid: "", time: signMap[nm].created_at || "", remark: joinRemark("不在名单", signMap[nm])});
     });
     signed.sort(function(a, b){ return String(a.time || "").localeCompare(String(b.time || "")); });
     var rosterCount = list.length;
@@ -2861,6 +2878,39 @@
     XLSX.utils.book_append_sheet(wb, ws3, "未签到名单");
     return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
   }
+  /* 一台设备（同一浏览器）同一场次只能为一名学生签到：防止一人切换身份替多人代签。
+     局限：清缓存 / 无痕 / 换设备可绕过，彻底解决需账号认证或现场核对；教师可在名单中补签/撤销。 */
+  function checkinDeviceKey(){
+    var c = state.checkin || {};
+    var id = liveIdentity() || {};
+    return (id.room || "ISAD") + "|" + (c.date || todayKey()) + "|" + (parseInt(c.session, 10) || 1);
+  }
+  function loadCheckinDeviceMap(){
+    try {
+      var raw = localStorage.getItem(CHECKIN_DEVICE_KEY);
+      var o = raw ? JSON.parse(raw) : null;
+      return o && typeof o === "object" ? o : {};
+    } catch(e){ return {}; }
+  }
+  function saveCheckinDeviceMap(map){
+    try { localStorage.setItem(CHECKIN_DEVICE_KEY, JSON.stringify(map)); } catch(e){}
+  }
+  function checkinDeviceConflict(nickname){
+    var map = loadCheckinDeviceMap();
+    var rec = map[checkinDeviceKey()];
+    var nm = trim(nickname);
+    if(rec && trim(rec.nickname) && trim(rec.nickname) !== nm) return rec;
+    return null;
+  }
+  function claimCheckinDevice(nickname){
+    var map = loadCheckinDeviceMap();
+    map[checkinDeviceKey()] = {nickname: trim(nickname), at: new Date().toISOString()};
+    var keys = Object.keys(map);
+    if(keys.length > 30){
+      keys.sort().slice(0, keys.length - 30).forEach(function(k){ delete map[k]; });
+    }
+    saveCheckinDeviceMap(map);
+  }
   function saveCheckinToFolder(){
     if(!hasCloud() || typeof cloud().fetchCheckins !== "function"){ toast("当前数据层不支持签到", "warn"); return; }
     var id = (cloud().getIdentity && cloud().getIdentity()) || {};
@@ -2892,7 +2942,7 @@
     var body =
       '<div id="cfCheckinState" class="cf-live-status">签到状态加载中…</div>' +
       '<div id="cfCheckinBody"><div class="cf-empty">加载签到数据…</div></div>' +
-      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」。同一天可多次课：每次发起签到开启一个新场次（第 1、2… 次），新场次不继承上一次的签到状态，同一场次每名学生只记一次。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」，文件名带场次号（如 2026年12月18日签到记录1.xlsx）。</p>';
+      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」。同一天可多次课：每次发起签到开启一个新场次（第 1、2… 次），新场次不继承上一次的签到状态，同一场次每名学生只记一次。同一浏览器每场次只能为一名学生签到，切换身份代签会被拒绝；个别情况可由教师在下方名单中点「补签 / 撤销」（补签记录会标注「教师补签」）。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」，文件名带场次号（如 2026年12月18日签到记录1.xlsx）。</p>';
     var foot =
       '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
@@ -2941,24 +2991,28 @@
       '<span class="cf-kpi"><b>' + sum.total + '</b><i>应到</i></span>' +
       '<span class="cf-kpi"><b>' + esc(sum.rate) + '</b><i>签到率</i></span>' +
       '</div>';
-    function list(title, rows, fmt, empty){
+    function markBtn(name, present){
+      return '<button type="button" class="cf-checkin-act" data-cf-modal="checkinMark" data-name="' + esc(name) +
+        '" data-present="' + (present ? "1" : "0") + '">' + (present ? "补签" : "撤销") + '</button>';
+    }
+    function list(title, rows, fmt, empty, act){
       var h = '<div class="cf-checkin-sec"><div class="cf-checkin-sec-title">' + esc(title) + ' <span class="cf-sub">' + rows.length + ' 人</span></div>';
       if(!rows.length) h += '<div class="cf-empty">' + esc(empty) + '</div>';
       else h += '<div class="cf-checkin-list">' + rows.map(function(x, i){
-        return '<span class="cf-checkin-item">' + (i + 1) + '. ' + esc(fmt(x)) + '</span>';
+        return '<span class="cf-checkin-item">' + (i + 1) + '. ' + esc(fmt(x)) + (act ? act(x) : "") + '</span>';
       }).join("") + '</div>';
       return h + '</div>';
     }
     bodyEl.innerHTML = kpi +
       list("签到名单", sum.signed, function(x){
         return x.name + (x.sid ? "（" + x.sid + "）" : "") + (x.time ? " · " + fmtClock(x.time) : "") + (x.remark ? " · " + x.remark : "");
-      }, "暂无学生签到") +
+      }, "暂无学生签到", function(x){ return markBtn(x.name, false); }) +
       list("请假名单", sum.leave, function(x){
         return x.name + (x.sid ? "（" + x.sid + "）" : "") + (x.remark ? " · " + x.remark : "");
-      }, "暂无请假学生（名单中状态为「请假」自动列入）") +
+      }, "暂无请假学生（名单中状态为「请假」自动列入）", function(x){ return markBtn(x.name, true); }) +
       list("未签到名单", sum.absent, function(x){
         return x.name + (x.sid ? "（" + x.sid + "）" : "");
-      }, "没有未签到的学生");
+      }, "没有未签到的学生", function(x){ return markBtn(x.name, true); });
     var foot = state.modal && state.modal.querySelector(".cf-modal-foot");
     if(foot){
       foot.innerHTML =
@@ -2998,6 +3052,12 @@
       return r.date === date && (parseInt(r.session, 10) || 1) === sess && trim(r.nickname) === nm && (!r.status || r.status === "signed");
     })[0] || null;
     var rosterRow = (state.roster.学生 || []).filter(function(st){ return trim(st.姓名) === nm; })[0] || null;
+    var conflict = mine ? null : checkinDeviceConflict(nm);
+    if(conflict){
+      box.innerHTML = '<div class="cf-checkin-mine is-leave"><b>本设备本场次已为「' + esc(conflict.nickname) +
+        '」签到</b> · 不能替其他同学代签</div>';
+      return;
+    }
     if(mine){
       box.innerHTML = '<div class="cf-checkin-mine is-ok"><b>已签到</b> · ' + esc(fmtClock(mine.created_at)) +
         " · 第 " + sess + " 次签到" + (c.active ? "进行中" : "已结束") + '</div>';
@@ -3017,7 +3077,14 @@
   }
   function doStudentCheckin(){
     if(!hasCloud() || typeof cloud().submitCheckin !== "function"){ toast("当前数据层不支持签到", "warn"); return; }
+    var me = liveIdentity() || {};
+    var conflict = checkinDeviceConflict(me.nickname);
+    if(conflict){
+      toast("本设备本场次已为「" + conflict.nickname + "」签到，不能替其他同学代签", "warn");
+      return;
+    }
     cloud().submitCheckin().then(function(){
+      claimCheckinDevice(me.nickname);
       toast("签到成功");
       return cloud().getCheckinState().then(function(st){
         var date = (st && st.date) || todayKey();
