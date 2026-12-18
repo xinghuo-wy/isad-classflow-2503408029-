@@ -376,7 +376,7 @@
       req.onerror = function(){ reject(req.error || new Error("数据库打开失败")); };
     });
   }
-  /* 本地写接口：由「启动演示.cmd」启动的服务提供，直接在仓库里创建
+  /* 本地写接口：由「启动课堂服务器.cmd」启动的服务提供，直接在仓库里创建
      课堂记录/ 与 答题记录/，因此无需目录选择器。file:// 或纯静态托管时不可用，
      此时自动退回「选择目录 / 下载」路径。 */
   function probeApi(){
@@ -431,7 +431,7 @@
   function recordRootLabel(){
     if(state.recordRoot) return "自定义目录：" + esc(state.recordRoot.name || "已选择");
     if(state.apiWrite === true) return "项目内（<code>课堂记录/</code>、<code>答题记录/</code>、<code>签到记录/</code>、<code>弹幕记录/</code>、<code>名单记录/</code>）";
-    return "项目内（未检测到本地服务，写入时会要求选择一次目录；建议用 <code>启动演示.cmd</code> 打开）";
+    return "项目内（未检测到本地服务，写入时会要求选择一次目录；建议用 <code>启动课堂服务器.cmd</code> 打开）";
   }
   function refreshRecordState(){
     ["cfArchiveDirState", "cfRepoState"].forEach(function(id){
@@ -497,7 +497,7 @@
       '<p class="cf-sub">未能写入「' + esc(what) + '」：本地写服务不可用（本地服务未启动、已停止，或页面是以 file:// 直接打开的）。</p>' +
       '<p class="cf-sub">解决方式任选其一：</p>' +
       '<ol class="cf-sub" style="margin:4px 0 0 18px;line-height:1.8">' +
-        '<li>双击项目根目录的 <code>启动演示.cmd</code> 启动本地服务，刷新页面后重试；</li>' +
+        '<li>双击项目根目录的 <code>启动课堂服务器.cmd</code> 启动课堂服务器，刷新页面后重试；</li>' +
         '<li>点击下方「选择保存目录」指定一个本机文件夹，选好后重新点一次保存。</li>' +
       '</ol>';
     var foot =

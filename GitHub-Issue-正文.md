@@ -34,8 +34,8 @@
 
 ## 怎么运行（零依赖，不需要 Python / Node）
 
-1. 双击 `demo.html`：课堂主页，选择身份进入（本地 mock，右下角悬浮条「互动」）、查看学生访问地址、教材插件（输入网址在教材页上使用互动）、清理所有交互记录。
-2. 若浏览器限制 `file://` 脚本加载，双击 `启动演示.cmd`（Windows，用系统自带 PowerShell 起静态服务并开浏览器）或 `sh 启动演示.sh`（macOS / Linux，需 Python 3）。
+1. 双击根目录 `启动课堂服务器.cmd`（**唯一启动入口**，项目内置 Node 运行时，无需另装 Python / Node）：自动启动课堂服务器并打开教师页 `http://localhost:8080/demo.html`，主页可查看学生访问地址、教材插件（输入网址在教材页上使用互动）与清理所有交互记录。
+2. 学生用手机或电脑浏览器访问主页列出的 `http://<教师机IP>:8080/demo.html`，选择学生身份并输入名单内姓名即可进入。
 3. 复算断言：`server\node\node.exe tools\run-tests.js`（或 `node tools/run-tests.js`），跑 `test/suite.js` 的 206 项断言（页面自测区已移除）。
 
 ## 当前验证结果

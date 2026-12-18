@@ -315,7 +315,7 @@ api["POST /api/checkin/mark"] = function(req, body){
   return {ok: true, nickname: nm, present: true};
 };
 
-/* --- 教师本机写入（兼容 tools/serve.ps1 的 /api/write；仅回环地址可用） --- */
+/* --- 教师本机写入（/api/write；仅回环地址可用） --- */
 function isLoopback(req){
   var a = (req.socket && req.socket.remoteAddress) || "";
   return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
