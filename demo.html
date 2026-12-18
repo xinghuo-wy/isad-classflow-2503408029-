@@ -78,7 +78,7 @@
     <li><input type="checkbox" data-k="S1"><span><b>S1 导入预览</b>：教材首页 → 名单 → 粘贴 <span class="mono">test/fixtures/roster-boundary.csv</span> → 解析，应显示「共 20 行 · 可导入 16 · 跳过 4（重复 2 / 格式 2）」</span></li>
     <li><input type="checkbox" data-k="S2"><span><b>S2 导入完成</b>：确认导入后<b>先弹出「选择请假人员」</b>；勾选或跳过并确定后，显示「成功 16 行 / 跳过 4 行」+ 逐行原因表；<b>不弹下载</b>，名单已存本机</span></li>
     <li><input type="checkbox" data-k="S3"><span><b>S3 请假人员选择</b>：在「选择请假人员（导入后必选）」里勾选 1 名学生（可搜索学号/姓名）→ 确定；之后教师端「课堂签到」面板的请假名单应出现该生，也可点「设置请假名单」随时调整</span></li>
-    <li><input type="checkbox" data-k="S4"><span><b>S4 课堂签到与留档</b>：教师端「课堂签到」→「发起签到」→ 学生端「立即签到」（重复签到被拒，请假学生显示无需签到）→ 教师端核对签到 / 请假 / 未签到名单 →「保存签到记录」生成 <span class="mono">签到记录/2026年12月18日签到记录.xlsx</span>（含签到 / 请假 / 未签到名单）</span></li>
+    <li><input type="checkbox" data-k="S4"><span><b>S4 课堂签到与留档</b>：教师端「课堂签到」→「发起签到」→ 学生端「立即签到」（重复签到被拒，请假学生显示无需签到）→ 教师端核对签到 / 请假 / 未签到名单（同一天再次「发起签到」为第 2 次，不继承上次状态）→「保存签到记录」生成 <span class="mono">签到记录/2026年12月18日签到记录1.xlsx</span>（含签到 / 请假 / 未签到名单）</span></li>
     <li><input type="checkbox" data-k="S5"><span><b>S5 本题答题情况</b>：本页 → 互动 → 已发布题目 → 答题统计，显示条形图（A 3 / B 2 / C 1 / D 0）、正确率 50%、以及每人选择与对错色块</span></li>
     <li><input type="checkbox" data-k="S6"><span><b>S6 全班总览与留档</b>：教师端「全班答题总览」看每人已答 / 答对 / 未答与正确率进度条；点「保存答题记录」生成两份 <span class="mono">答题记录/ISAD/答题记录-ISAD-选择判断.xlsx</span>（全班总览 / 逐题汇总 / 答题明细）与 <span class="mono">答题记录-ISAD-主观题.xlsx</span>（主观题发布数与作答数）</span></li>
     <li><input type="checkbox" data-k="S7"><span><b>S7 归档面板</b>：教师端「结束课堂并归档」，核对六个文件与幂等键</span></li>

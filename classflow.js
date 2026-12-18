@@ -77,7 +77,7 @@
     apiWrite: null,
     live: {dmStop:null, qStop:null, cStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
       running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiPicks:{}, stuQuestions:[], subjDrafts:{}},
-    checkin: {active:false, date:"", openedAt:null, records:[]},
+    checkin: {active:false, date:"", session:1, openedAt:null, records:[]},
     leavePicker: null
   };
 
@@ -1450,10 +1450,12 @@
     if(!hasCloud() || typeof cloud().getCheckinState !== "function") return Promise.resolve();
     return cloud().getCheckinState().then(function(st){
       var date = (st && st.date) || todayKey();
-      return cloud().fetchCheckins(date).then(function(recs){
+      var session = parseInt(st && st.session, 10) || 1;
+      return cloud().fetchCheckins(date, session).then(function(recs){
         state.checkin = {
           active: !!(st && st.active),
           date: date,
+          session: session,
           openedAt: (st && st.openedAt) || null,
           records: recs || []
         };
@@ -2722,7 +2724,7 @@
     state.live.submitted = {}; state.live.dmList = []; state.live.questions = [];
     state.live.multiPicks = {}; state.live.stuQuestions = []; state.live.subjDrafts = {};
     state.live.fails = 0; state.live.room = "";
-    state.checkin = {active:false, date:"", openedAt:null, records:[]};
+    state.checkin = {active:false, date:"", session:1, openedAt:null, records:[]};
     var qbox = byId("cfLiveQuestions");
     if(qbox) qbox.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
     var qboxOld = byId("cfLiveQuestion");
@@ -2864,14 +2866,16 @@
     var id = (cloud().getIdentity && cloud().getIdentity()) || {};
     var room = id.room || (state.live && state.live.room) || "ISAD";
     var date = (state.checkin && state.checkin.date) || todayKey();
+    var session = parseInt(state.checkin && state.checkin.session, 10) || 1;
     var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
     ready.then(function(ok){
       if(!ok){ openSaveHelp("签到记录"); return; }
-      return cloud().fetchCheckins(date).then(function(recs){
+      return cloud().fetchCheckins(date, session).then(function(recs){
         var sum = checkinSummary(state.roster.学生 || [], recs || [], date);
         return loadXlsxLib().then(function(XLSX){
           var b64 = buildCheckinXlsx(XLSX, room, date, sum);
-          var fileName = cnDate(date) + "签到记录.xlsx";
+          /* 同一天多次课用场次号区分：2026年12月18日签到记录1.xlsx / …2.xlsx */
+          var fileName = cnDate(date) + "签到记录" + session + ".xlsx";
           var files = {};
           files[fileName] = {__b64: b64};
           return writeRecords(RECORD_DIR.checkin, files).then(function(res){
@@ -2888,7 +2892,7 @@
     var body =
       '<div id="cfCheckinState" class="cf-live-status">签到状态加载中…</div>' +
       '<div id="cfCheckinBody"><div class="cf-empty">加载签到数据…</div></div>' +
-      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」；同一学生当天只记一次。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」。</p>';
+      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」。同一天可多次课：每次发起签到开启一个新场次（第 1、2… 次），新场次不继承上一次的签到状态，同一场次每名学生只记一次。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」，文件名带场次号（如 2026年12月18日签到记录1.xlsx）。</p>';
     var foot =
       '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
@@ -2906,8 +2910,9 @@
     }
     cloud().getCheckinState().then(function(st){
       var date = (st && st.date) || todayKey();
-      return cloud().fetchCheckins(date).then(function(recs){
-        state.checkin = {active: !!(st && st.active), date: date, openedAt: (st && st.openedAt) || null, records: recs || []};
+      var session = parseInt(st && st.session, 10) || 1;
+      return cloud().fetchCheckins(date, session).then(function(recs){
+        state.checkin = {active: !!(st && st.active), date: date, session: session, openedAt: (st && st.openedAt) || null, records: recs || []};
         renderCheckinPanel();
       });
     }).catch(function(err){
@@ -2925,8 +2930,9 @@
     var c = state.checkin || {};
     var date = c.date || todayKey();
     var sum = checkinSummary(state.roster.学生 || [], c.records || [], date);
+    var sess = parseInt(c.session, 10) || 1;
     stateEl.className = "cf-live-status";
-    stateEl.innerHTML = "签到日期 " + esc(cnDate(date)) + " · " + (c.active ? "签到进行中" : "未发起 / 已结束") +
+    stateEl.innerHTML = "签到日期 " + esc(cnDate(date)) + " · 第 " + sess + " 次签到 · " + (c.active ? "签到进行中" : "未发起 / 已结束") +
       (c.openedAt ? " · 发起时间 " + esc(fmtClock(c.openedAt)) : "");
     var kpi = '<div class="cf-checkin-kpi">' +
       '<span class="cf-kpi"><b>' + sum.signedCount + '</b><i>已签到</i></span>' +
@@ -2986,14 +2992,15 @@
     if(!id){ box.innerHTML = '<div class="cf-empty">未进入课堂</div>'; return; }
     var c = state.checkin || {};
     var date = c.date || todayKey();
+    var sess = parseInt(c.session, 10) || 1;
     var nm = trim(id.nickname);
     var mine = (c.records || []).filter(function(r){
-      return r.date === date && trim(r.nickname) === nm && (!r.status || r.status === "signed");
+      return r.date === date && (parseInt(r.session, 10) || 1) === sess && trim(r.nickname) === nm && (!r.status || r.status === "signed");
     })[0] || null;
     var rosterRow = (state.roster.学生 || []).filter(function(st){ return trim(st.姓名) === nm; })[0] || null;
     if(mine){
       box.innerHTML = '<div class="cf-checkin-mine is-ok"><b>已签到</b> · ' + esc(fmtClock(mine.created_at)) +
-        (c.active ? " · 签到进行中" : " · 签到已结束") + '</div>';
+        " · 第 " + sess + " 次签到" + (c.active ? "进行中" : "已结束") + '</div>';
       return;
     }
     if(rosterRow && trim(rosterRow.状态) === "请假"){
@@ -3002,7 +3009,7 @@
       return;
     }
     if(c.active){
-      box.innerHTML = '<div class="cf-checkin-mine is-active"><b>签到进行中</b> · 请完成今日签到' +
+      box.innerHTML = '<div class="cf-checkin-mine is-active"><b>第 ' + sess + ' 次签到进行中</b> · 请完成本次签到' +
         '<button type="button" class="cf-btn cf-checkin-btn" data-cf-modal="checkinDo">立即签到</button></div>';
       return;
     }
@@ -3014,8 +3021,9 @@
       toast("签到成功");
       return cloud().getCheckinState().then(function(st){
         var date = (st && st.date) || todayKey();
-        return cloud().fetchCheckins(date).then(function(recs){
-          state.checkin = {active: !!(st && st.active), date: date, openedAt: (st && st.openedAt) || null, records: recs || []};
+        var session = parseInt(st && st.session, 10) || 1;
+        return cloud().fetchCheckins(date, session).then(function(recs){
+          state.checkin = {active: !!(st && st.active), date: date, session: session, openedAt: (st && st.openedAt) || null, records: recs || []};
           renderStudentCheckin();
         });
       });

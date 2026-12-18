@@ -567,3 +567,16 @@ node tools/run-tests.js
 
 - **改动**：教师端「已发布题目」由 `rows.slice().reverse()` 改为显式按题号降序排序（`qDesc`），不再依赖数据源返回顺序；学生端 `addStudentQuestion()` 排序由升序改为降序，新题到达时列表插到顶部并 `scrollTop=0` 回到顶部，学生端提示文案改为「按从新到旧排列」。
 - **验证**：`node --check` 通过；182 项断言失败 0。
+
+---
+
+## 55. 本次提交 feat: 一天多次签到按场次隔离，文件名带场次号 1、2
+
+- **需求**：一天可能有多节课，每次签到状态不应保留；保存的签到记录文件名加上 1、2 区分。
+- **数据层**：
+  - `mock/cloud-mock.js`：`checkinState` 增加 `session`（当天第几次签到）；`openCheckin()` 若当天已结束/未在进行则 `session + 1` 开启新场次（跨天重置为 1）；`submitCheckin()` 记录写入当前 `session` 并按 `(room,date,session,nickname)` 去重；`fetchCheckins(date, session)` 支持按场次过滤；旧 localStorage 自动补 `session: 1`。
+  - `classflow-cloud.js`：同名方法同步 `session` 语义（云端两表需增加 `session` 列）。
+- **界面**：签到面板状态条显示「第 N 次签到」；学生端仅展示当前场次的签到状态——新场次开始后上一次的「已签到」不再保留，学生可再次签到；说明文字同步。
+- **文件命名**：`签到记录/<YYYY年M月D日>签到记录<场次>.xlsx`，如 `2026年12月18日签到记录1.xlsx`、`2026年12月18日签到记录2.xlsx`。
+- **验证**：Node 桩实跑 mock：第 1 次发起 → 张三签到 → 结束；第 2 次发起 `session:2`、新场次记录 0 条、张三可再次签到；当日全部记录 `张三:1, 张三:2`；文件名 `2026年12月18日签到记录1.xlsx / …2.xlsx`。`node --check` 三文件通过；182 项断言失败 0。
+- **文档**：`04` §3.3、`05` 说明、`07` 留档目录表、`demo.html` S4 同步。
