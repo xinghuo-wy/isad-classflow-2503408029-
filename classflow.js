@@ -3132,9 +3132,13 @@
   /* 清理所有交互记录：mock 弹幕/题目/答卷、本机作答记录、同步游标与已见集合。
      不影响名单、身份、仓库配置；真实云端模式下不触碰云端数据。 */
   function clearInteractionData(){
-    var out = {mock: false, localKeys: []};
+    var out = {mock: false, localKeys: [], promise: null, error: ""};
+    var clearJob = null;
     try {
-      if(window.CFMock && typeof window.CFMock.clear === "function"){ window.CFMock.clear(); out.mock = true; }
+      if(window.CFMock && typeof window.CFMock.clear === "function"){
+        clearJob = window.CFMock.clear();
+        out.mock = true;
+      }
     } catch(e){}
     try {
       [SUBMIT_KEY, "isad_classflow_last_archive_v1", CHECKIN_DEVICE_KEY].forEach(function(k){
@@ -3159,9 +3163,27 @@
     if(dbox) dbox.innerHTML = '<div class="cf-empty">暂无弹幕</div>';
     var qlist = byId("cfLiveQuestionList");
     if(qlist) qlist.innerHTML = '<div class="cf-empty">暂无已发布题目</div>';
-    if(liveIdentity() && state.modal && !state.modal.hidden){
+    /* 清空飘屏层：已在屏幕上的旧弹幕立即移除，避免清理后仍残留 */
+    var layer = byId("cfDanmaku");
+    if(layer) layer.innerHTML = "";
+    function resumeAfterClear(){
+      if(!liveIdentity()) return;
       startLiveSync();
-      if(state.live.room && state.modal.querySelector("#cfLiveDmList")) refreshTeacherList();
+      if(state.modal && !state.modal.hidden && state.modal.querySelector("#cfLiveDmList")) refreshTeacherList();
+    }
+    /* 服务器模式下 CFMock.clear() 是异步 POST：必须等它真正清空后再恢复轮询，
+       否则紧接着的 GET /api/danmaku 可能读到清理前的旧弹幕并重新飘屏。 */
+    out.promise = Promise.resolve(clearJob).then(function(){
+      resumeAfterClear();
+      return out;
+    }, function(err){
+      out.error = (err && err.message) || String(err || "清理失败");
+      resumeAfterClear();
+      throw err;
+    });
+    if(!clearJob || typeof clearJob.then !== "function"){
+      /* 本地 mock 同步清理：立即恢复同步，promise 仅供调用方等待 */
+      /* 微任务中 resumeAfterClear 已足够，保持与异步路径一致 */
     }
     return out;
   }

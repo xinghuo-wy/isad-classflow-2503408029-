@@ -277,9 +277,14 @@
       }
       if(!window.confirm("清理所有交互记录？\n\n将清空：弹幕、已发布题目、答卷以及本机作答记录。\n不会影响：名单、身份与配置。")) return;
       var r = (CF && CF.clearInteractionData) ? CF.clearInteractionData() : null;
-      msg.textContent = (r && r.mock)
-        ? "已清理：弹幕 / 题目 / 答卷已清空，本机作答记录已移除"
-        : "已清理本机交互记录（仅本地）";
+      msg.textContent = "正在清理…";
+      Promise.resolve(r && r.promise ? r.promise : r).then(function(){
+        msg.textContent = (r && r.mock)
+          ? "已清理：弹幕 / 题目 / 答卷已清空，本机作答记录已移除"
+          : "已清理本机交互记录（仅本地）";
+      }).catch(function(err){
+        msg.textContent = "清理失败：" + ((err && err.message) || "请确认已以教师身份进入、课堂服务器已更新并重启");
+      });
     });
 
   });
