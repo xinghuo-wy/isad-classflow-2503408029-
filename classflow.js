@@ -2832,6 +2832,16 @@
     var wb = XLSX.utils.book_new();
     var ws0 = XLSX.utils.aoa_to_sheet(aoa.overview);
     ws0["!cols"] = [{wch: 18}, {wch: 22}];
+    /* 签到率写成数值 + 百分比格式：与其他数值一样右对齐，不再左对齐 */
+    for(var r0 = 1; r0 < aoa.overview.length; r0++){
+      if(aoa.overview[r0][0] === "签到率" && typeof aoa.overview[r0][1] === "string"){
+        var num0 = parseFloat(aoa.overview[r0][1]);
+        if(isFinite(num0)){
+          var rc0 = ws0[XLSX.utils.encode_cell({r: r0, c: 1})];
+          if(rc0){ rc0.v = num0 / 100; rc0.t = "n"; rc0.z = "0.0%"; delete rc0.w; }
+        }
+      }
+    }
     XLSX.utils.book_append_sheet(wb, ws0, "签到概览");
     var ws1 = XLSX.utils.aoa_to_sheet(aoa.signed);
     ws1["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}, {wch: 20}, {wch: 16}];
