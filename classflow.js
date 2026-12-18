@@ -2434,9 +2434,9 @@
     });
   }
   /* ================= 有效弹幕统计（实时统计） =================
-     规则：以 m 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；时段内发过弹幕的
-     「不同学生」达到 n 人及以上时，该时段内发过弹幕的每位学生有效弹幕数 +1
-     （每时段每人最多 +1；已隐藏的弹幕不计）。
+     规则：以 m 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；同一时段内，
+     「不同学生」发送「内容相同」的弹幕达到 n 人及以上时，发送该内容的每位学生
+     有效弹幕数 +1（同一时段同一内容每人只 +1；已隐藏的弹幕不计）。
      范围：总弹幕统计（全部日期）或某一天（按本地日期过滤）。
      教师身份在线期间（startLiveSync → stopLiveSync）每 2 秒增量拉取新弹幕并重算，
      打开统计面板即见最新结果；修改 m / n / 范围 / 日期立即重算。
@@ -2444,9 +2444,12 @@
   var danmakuStats = {room: "", m: 5, n: 3, scope: "day", date: "", rows: [], at: "", total: 0,
     items: [], byId: {}, lastId: 0, inited: false, timer: null};
 
-  /* 纯函数：rows 为弹幕数组（nickname / created_at / visible），m 分钟、n 名不同学生。
-     返回 [{name, valid, total}]：valid = 参与过的达标时段数（每段 +1），
-     total = 未隐藏弹幕条数；按有效数降序（相同则按弹幕总数降序、姓名升序）。 */
+  /* 纯函数：rows 为弹幕数组（nickname / content / created_at / visible），m 分钟、n 名不同学生。
+     规则：以 m 分钟为一个时段（从范围内第一条弹幕起连续切分）；同一时段内，发送过
+     「内容相同」弹幕的不同学生达到 n 人及以上时，发送该内容的每位学生有效弹幕数 +1
+     （同一时段同一内容每人只 +1；同一时段不同内容各自达标可分别 +1；已隐藏弹幕不计）。
+     返回 [{name, valid, total}]：valid = 有效计数，total = 未隐藏弹幕条数；
+     按有效数降序（相同则按弹幕总数降序、姓名升序）。 */
   function danmakuEffectiveStats(rows, m, n){
     var win = Math.max(1, parseInt(m, 10) || 0) * 60000;
     var need = Math.max(1, parseInt(n, 10) || 0);
@@ -2455,21 +2458,22 @@
       if(!r || r.visible === false) return;
       var t = Date.parse(r.created_at);
       if(isNaN(t)) return;
-      list.push({t: t, name: trim(r.nickname) || "匿名"});
+      list.push({t: t, name: trim(r.nickname) || "匿名", content: trim(r.content)});
     });
     list.sort(function(a, b){ return a.t - b.t; });
     if(!list.length) return [];
     var base = list[0].t;
-    var buckets = {}, counts = {};
+    var groups = {}, counts = {};
     list.forEach(function(x){
       var idx = Math.floor((x.t - base) / win);
-      if(!buckets[idx]) buckets[idx] = {};
-      buckets[idx][x.name] = true;
+      var key = idx + "\u0001" + x.content;
+      if(!groups[key]) groups[key] = {};
+      groups[key][x.name] = true;
       if(!counts[x.name]) counts[x.name] = {name: x.name, valid: 0, total: 0};
       counts[x.name].total++;
     });
-    Object.keys(buckets).forEach(function(idx){
-      var names = Object.keys(buckets[idx]);
+    Object.keys(groups).forEach(function(key){
+      var names = Object.keys(groups[key]);
       if(names.length >= need){
         names.forEach(function(nm){ if(counts[nm]) counts[nm].valid++; });
       }
@@ -2601,7 +2605,7 @@
       : ("弹幕统计 · " + cnDate(dateStr || todayKey()) + " · 课堂 " + room);
     var rows = [
       [title],
-      ["规则：以 " + m + " 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；时段内发过弹幕的不同学生达到 " + n + " 人及以上时，该时段内发过弹幕的每位学生有效弹幕数 +1（每时段每人最多 +1；已隐藏弹幕不计）"],
+      ["规则：以 " + m + " 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；同一时段内发送内容相同弹幕的不同学生达到 " + n + " 人及以上时，发送该内容的每位学生有效弹幕数 +1（同一时段同一内容每人只 +1；已隐藏弹幕不计）"],
       ["统计范围", scopeLabel, "统计时间", fmtDateTime(at)],
       ["发言人数", (list || []).length],
       [],
@@ -2626,7 +2630,7 @@
     var scopeTxt = (danmakuStats.scope === "all") ? "总弹幕统计（全部日期）" : (cnDate(danmakuStats.date || todayKey()) + "（单日）");
     var html = '<p class="cf-sub">范围：' + esc(scopeTxt) + ' · 共 ' + danmakuStats.total + ' 条弹幕 · ' + list.length +
       ' 人发言 · ' + people + ' 人有效 · 有效弹幕合计 ' + validSum + '（每 ' + danmakuStats.m +
-      ' 分钟时段内 ≥ ' + danmakuStats.n + ' 名不同学生，该时段参与者各 +1）</p>';
+      ' 分钟时段内 ≥ ' + danmakuStats.n + ' 名不同学生发送相同内容，参与该内容者各 +1）</p>';
     if(!list.length){
       html += '<div class="cf-empty">暂无弹幕</div>';
     } else {
@@ -2646,7 +2650,7 @@
     if(danmakuStats.scope !== "all") danmakuStats.scope = "day";
     var isAll = danmakuStats.scope === "all";
     var body =
-      '<p class="cf-sub">规则：以 <b>m</b> 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；时段内发过弹幕的<b>不同学生</b>达到 <b>n</b> 人及以上时，该时段内发过弹幕的每位学生有效弹幕数 <b>+1</b>（每时段每人最多 +1；已隐藏的弹幕不计）。每 2 秒自动更新，修改参数 / 范围 / 日期立即重算；保存为 Excel：单日为 <span class="mono">弹幕记录/&lt;日期&gt;弹幕统计.xlsx</span>，总计为 <span class="mono">弹幕记录/总弹幕统计.xlsx</span>。</p>' +
+      '<p class="cf-sub">规则：以 <b>m</b> 分钟为一个时段（从所选范围的第一条弹幕起连续切分）；同一时段内，<b>不同学生发送内容相同的弹幕</b>达到 <b>n</b> 人及以上时，发送该内容的每位学生有效弹幕数 <b>+1</b>（同一时段同一内容每人只 +1；已隐藏的弹幕不计）。每 2 秒自动更新，修改参数 / 范围 / 日期立即重算；保存为 Excel：单日为 <span class="mono">弹幕记录/&lt;日期&gt;弹幕统计.xlsx</span>，总计为 <span class="mono">弹幕记录/总弹幕统计.xlsx</span>。</p>' +
       '<div class="cf-dmstat-set">' +
         '<label>统计范围<select id="cfDmStatScope">' +
           '<option value="day"' + (isAll ? "" : " selected") + '>某一天</option>' +

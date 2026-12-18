@@ -32,21 +32,6 @@
   .quick-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
   .chip{border:1px solid #d5e3e6;background:#fff;color:#2b5560;border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}
   .chip:hover{border-color:#3FA796;color:#12586b;background:#f0faf8}
-  .home-fold summary{cursor:pointer;font-size:14px;font-weight:700;color:#12586b;list-style:none;user-select:none}
-  .home-fold summary::-webkit-details-marker{display:none}
-  .home-fold summary::before{content:"\25B8";display:inline-block;margin-right:8px;transition:transform .15s;color:#3FA796}
-  .home-fold[open] summary::before{transform:rotate(90deg)}
-  .sum{font-size:13px;font-weight:600}
-  .sum.is-ok{color:#1F6B5C}
-  .sum.is-bad{color:#c0392b}
-  table.res{width:100%;border-collapse:collapse;background:#fff;font-size:12.5px}
-  table.res th,table.res td{padding:7px 10px;border-bottom:1px solid #eef2f4;text-align:left;vertical-align:top}
-  table.res th{background:#f0f5f6;color:#12586b;font-weight:600;font-size:12px;position:sticky;top:0}
-  table.res tr:last-child td{border-bottom:0}
-  table.res td.no{color:#c0392b}
-  table.res td.yes{color:#1F6B5C}
-  .fold{max-height:420px;overflow:auto;border:1px solid #dde5e8;border-radius:10px;margin-top:10px}
-  .fold table.res{border:0}
   /* 教材插件层：iframe 铺满视口（z-index 低于悬浮条 9000 / 弹窗 9500 / 弹幕 9600） */
   .plugin{position:fixed;inset:0;z-index:5000;background:#fff}
   .plugin[hidden]{display:none}
@@ -120,15 +105,6 @@
     </div>
   </section>
 
-  <details class="home-card home-fold" id="selfTest">
-    <summary>自测（202 项断言）</summary>
-    <div class="home-actions">
-      <button type="button" class="cf-btn" id="run">运行自测</button>
-      <button type="button" class="cf-btn ghost" id="export">导出结果（Markdown）</button>
-      <span class="sum" id="sum"></span>
-    </div>
-    <div class="fold"><table class="res" id="res"><thead><tr><th>模块</th><th>断言</th><th>结果</th><th>期望 / 实际</th></tr></thead><tbody></tbody></table></div>
-  </details>
 </main>
 
 <!-- 教材插件层：进入插件模式时全屏显示教材页，悬浮互动条与弹窗仍由 classflow.js 提供（z-index 更高） -->
@@ -144,7 +120,6 @@
 <!-- 本地 mock 数据层必须先于 classflow.js 加载 -->
 <script src="mock/cloud-mock.js"></script>
 <script src="classflow.js"></script>
-<script src="test/suite.js"></script>
 <script>
 (function(){
   "use strict";
@@ -309,51 +284,6 @@
         : "已清理本机交互记录（仅本地）";
     });
 
-    /* ---------- 自测（默认折叠） ---------- */
-    var last = null;
-    function render(r){
-      var tb = document.querySelector("#res tbody");
-      var sum = $("sum");
-      if(r.error){
-        tb.innerHTML = '<tr><td colspan="4" class="no">' + esc(r.error) + "</td></tr>";
-        sum.className = "sum is-bad";
-        sum.textContent = "无法运行";
-        return;
-      }
-      tb.innerHTML = r.rows.map(function(x){
-        return "<tr><td>" + esc(x.module) + "</td><td>" + esc(x.name) + "</td>" +
-          '<td class="' + (x.ok ? "yes" : "no") + '">' + (x.ok ? "通过" : "失败") + "</td>" +
-          "<td>" + esc(x.ok ? x.expect : "期望 " + x.expect + " / 实际 " + x.actual) + "</td></tr>";
-      }).join("");
-      sum.className = "sum " + (r.failed ? "is-bad" : "is-ok");
-      sum.textContent = "共 " + r.total + " 项 · 通过 " + r.passed + " · 失败 " + r.failed;
-    }
-    function runNow(){ last = window.CF_SUITE.run(); render(last); }
-    $("run").addEventListener("click", runNow);
-    $("export").addEventListener("click", function(){
-      if(!last || last.error){ alert("请先运行自测"); return; }
-      var lines = ["# ClassFlow 自测结果", "",
-        "- 时间：" + last.at, "- 环境：" + navigator.userAgent, "- 入口：" + location.href, "",
-        "- 合计：" + last.total + " 项，通过 " + last.passed + "，失败 " + last.failed, "",
-        "| 模块 | 断言 | 结果 | 期望 / 实际 |", "| --- | --- | --- | --- |"];
-      last.rows.forEach(function(x){
-        lines.push("| " + x.module + " | " + x.name + " | " + (x.ok ? "通过" : "失败") + " | " +
-          (x.ok ? x.expect : "期望 " + x.expect + " / 实际 " + x.actual) + " |");
-      });
-      var blob = new Blob(["\uFEFF" + lines.join("\n")], {type: "text/markdown;charset=utf-8"});
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url; a.download = "自测结果.md";
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
-    });
-
-    /* ?auto=1 自动展开自测并运行，便于截图留证 */
-    if(/[?&]auto=1/.test(location.search)){
-      var det = $("selfTest");
-      if(det) det.open = true;
-      setTimeout(runNow, 200);
-    }
   });
 })();
 </script>
