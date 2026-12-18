@@ -48,6 +48,10 @@
   var SUBMIT_KEY = "isad_classflow_submitted_v1";
   var CHECKIN_DEVICE_KEY = "isad_classflow_checkin_device_v1";
   var TEACHER_CODE_KEY = "isad_classflow_teacher_code_v1";
+  var DM_ON_KEY = "isad_classflow_danmaku_on_v1";
+  function readDanmakuOn(){
+    try { return localStorage.getItem(DM_ON_KEY) !== "0"; } catch(e){ return true; }
+  }
   var DEFAULT_TEACHER_CODE = "123456";
   var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
   var STATUS_CODE = {"正常":"normal", "请假":"leave", "缺勤":"absent", "迟到":"late", "早退":"early", "其他":"other"};
@@ -67,7 +71,7 @@
     modal: null,
     lastFocus: null,
     toastTimer: null,
-    danmakuOn: true,
+    danmakuOn: readDanmakuOn(),
     danmakuTimer: null,
     rosterView: {filter:"全部", keyword:""},
     xlsxPromise: null,
@@ -77,7 +81,8 @@
     recordRoot: null,
     apiWrite: null,
     live: {dmStop:null, qStop:null, cStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
-      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiPicks:{}, stuQuestions:[], subjDrafts:{}},
+      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiPicks:{}, stuQuestions:[], subjDrafts:{},
+      dmPrimed:false, dmPriming:false},
     checkin: {active:false, date:"", session:1, openedAt:null, records:[]},
     leavePicker: null
   };
@@ -691,6 +696,7 @@
       '</button>';
     document.body.appendChild(dock);
     ensureDanmakuLayer();
+    setDanmakuEnabled(state.danmakuOn, true);
 
     byId("cfToggle").addEventListener("click", function(){
       var tools = byId("cfTools");
@@ -1418,6 +1424,8 @@
     stopDanmakuStatsTimer();
     state.live.running = false;
     state.live.room = "";
+    state.live.dmPrimed = false;
+    state.live.dmPriming = false;
   }
   function startLiveSync(){
     var id = liveIdentity();
@@ -1517,8 +1525,40 @@
     });
     return out;
   }
+  /* 首次拉取：把当前已有的历史弹幕全部标记为已见（分页取完），不飘屏；
+     之后只飘「进入课堂之后新发出」的弹幕，避免每次启动 / 刷新都重播旧弹幕。 */
+  function primeDanmakuSeen(){
+    var guard = 0;
+    function step(){
+      return cloud().fetchDanmaku(state.live.lastDm, 100).then(function(rows){
+        rows = rows || [];
+        rows.forEach(function(r){
+          var rid = parseInt(r && r.id, 10);
+          if(isNaN(rid)) return;
+          state.live.seenDm[rid] = true;
+          if(rid > state.live.lastDm) state.live.lastDm = rid;
+        });
+        if(rows.length >= 100 && ++guard < 50) return step();
+        return true;
+      });
+    }
+    return step();
+  }
   function pullDanmaku(id){
     if(!hasCloud()) return Promise.resolve();
+    if(!state.live.dmPrimed){
+      if(state.live.dmPriming) return Promise.resolve();
+      state.live.dmPriming = true;
+      return primeDanmakuSeen().then(function(){
+        state.live.dmPriming = false;
+        state.live.dmPrimed = true;
+        if(id.role === "teacher") refreshTeacherList();
+        markSyncOk();
+      }).catch(function(err){
+        state.live.dmPriming = false;
+        markSyncFail(err);
+      });
+    }
     var since = Math.max(0, state.live.lastDm - 20);
     return cloud().fetchDanmaku(since, 100).then(function(rows){
       var fresh = takeFresh(rows, state.live.seenDm);
@@ -3107,8 +3147,9 @@
   }
   /* 开关只控制飘屏层显隐，不再循环播放演示弹幕（旧实现每 2.8 秒重播固定文案，
      导致同一条弹幕反复出现） */
-  function setDanmakuEnabled(on){
+  function setDanmakuEnabled(on, silent){
     state.danmakuOn = !!on;
+    try { localStorage.setItem(DM_ON_KEY, state.danmakuOn ? "1" : "0"); } catch(e){}
     var layer = ensureDanmakuLayer();
     layer.hidden = !state.danmakuOn;
     if(!state.danmakuOn) layer.innerHTML = "";
@@ -3123,7 +3164,7 @@
       var st = byId("cfDmState");
       if(st) st.textContent = state.danmakuOn ? "当前：已开启" : "当前：已关闭";
     }
-    if(state.danmakuOn) shoot("ClassFlow 弹幕已开启");
+    if(state.danmakuOn && !silent) shoot("ClassFlow 弹幕已开启");
   }
   function toggleDanmaku(btn){
     setDanmakuEnabled(!state.danmakuOn);
