@@ -33,6 +33,8 @@
           answer_index: 0, explanation: "第 3 章：需求规格说明书是需求分析的正式交付物。",
           published: true, created_at: t}
       ],
+      checkins: [],
+      checkinState: {date: "", active: false, openedAt: null, closedAt: null},
       /* 7 条作答、6 个不同昵称：张三提交两次（末次选 B），用于验证去重与正确率 */
       answers: [
         {id: 11, question_id: 1, room: "ISAD", display_name: "张三", choice: 0, created_at: t},
@@ -48,7 +50,11 @@
   function load(){
     try {
       var raw = localStorage.getItem(DB_KEY);
-      return raw ? JSON.parse(raw) : seed();
+      var d = raw ? JSON.parse(raw) : seed();
+      if(!d || typeof d !== "object") d = seed();
+      if(!Array.isArray(d.checkins)) d.checkins = [];
+      if(!d.checkinState || typeof d.checkinState !== "object") d.checkinState = {date: "", active: false, openedAt: null, closedAt: null};
+      return d;
     } catch(e){ return seed(); }
   }
   var db = load();
@@ -229,6 +235,66 @@
         return {id: a.id, question_id: a.question_id, display_name: a.display_name, choice: a.choice, choices: a.choices || null, text: a.text != null ? a.text : null, created_at: a.created_at};
       }));
   }
+  /* ---------------- 课堂签到 ---------------- */
+  function todayStr(){
+    var d = new Date();
+    var p = function(n){ return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  }
+  function ensureCheckin(){
+    if(!Array.isArray(db.checkins)) db.checkins = [];
+    if(!db.checkinState || typeof db.checkinState !== "object") db.checkinState = {date: "", active: false, openedAt: null, closedAt: null};
+  }
+  function getCheckinState(){
+    ensureCheckin();
+    var d = todayStr();
+    var active = !!(db.checkinState.active && db.checkinState.date === d);
+    return resp({room: room(), date: d, active: active, openedAt: db.checkinState.openedAt || null, closedAt: db.checkinState.closedAt || null});
+  }
+  function openCheckin(){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可发起签到"));
+    ensureCheckin();
+    var d = todayStr();
+    if(db.checkinState.active && db.checkinState.date === d){
+      return resp({room: room(), date: d, active: true, openedAt: db.checkinState.openedAt || null});
+    }
+    db.checkinState = {date: d, active: true, openedAt: nowIso(), closedAt: null};
+    save();
+    return resp({room: room(), date: d, active: true, openedAt: db.checkinState.openedAt});
+  }
+  function closeCheckin(){
+    if(!identity() || identity().role !== "teacher") return Promise.reject(new Error("仅教师可结束签到"));
+    ensureCheckin();
+    db.checkinState.active = false;
+    db.checkinState.closedAt = nowIso();
+    if(!db.checkinState.date) db.checkinState.date = todayStr();
+    save();
+    return resp({room: room(), date: db.checkinState.date, active: false, closedAt: db.checkinState.closedAt});
+  }
+  function submitCheckin(){
+    var id = identity();
+    if(!id) return Promise.reject(new Error("请先进入课堂"));
+    if(id.role === "teacher") return Promise.reject(new Error("教师身份无需签到"));
+    ensureCheckin();
+    var d = todayStr();
+    if(!(db.checkinState.active && db.checkinState.date === d)){
+      return Promise.reject(new Error("签到未开始或已结束"));
+    }
+    var nm = trim(id.nickname);
+    var exists = db.checkins.some(function(c){ return c.room === id.room && c.date === d && c.nickname === nm; });
+    if(exists) return Promise.reject(new Error("今日已签到，无需重复签到"));
+    var row = {id: ++db.seq, room: id.room, date: d, nickname: nm, status: "signed", created_at: nowIso()};
+    db.checkins.push(row); save();
+    return resp({id: row.id, room: row.room, date: row.date, nickname: row.nickname, status: row.status, created_at: row.created_at});
+  }
+  function fetchCheckins(dateStr){
+    ensureCheckin();
+    var d = trim(dateStr) || todayStr();
+    return resp(db.checkins.filter(function(c){ return c.room === room() && c.date === d; })
+      .sort(function(a, b){ return (a.id || 0) - (b.id || 0); })
+      .map(function(c){ return {id: c.id, room: c.room, date: c.date, nickname: c.nickname, status: c.status, created_at: c.created_at}; }));
+  }
+
   function poll(task, ms){
     var timer = null, stopped = false;
     function run(){
@@ -264,6 +330,11 @@
     fetchAllAnswers: fetchAllAnswers,
     fetchQuestionKeys: fetchQuestionKeys,
     fetchQuestionKey: fetchQuestionKey,
+    getCheckinState: getCheckinState,
+    openCheckin: openCheckin,
+    closeCheckin: closeCheckin,
+    submitCheckin: submitCheckin,
+    fetchCheckins: fetchCheckins,
     poll: poll
   };
 
@@ -271,7 +342,7 @@
   window.CFMock = {
     reset: function(){ db = seed(); ctl.failRate = 0; ctl.failNext = 0; ctl.calls = 0; save(); },
     clear: function(){
-      db = {seq: 17, classroom: (db && db.classroom) || {room: "ISAD", date: "", teacher: "丁老师（演示）", status: "open"}, danmaku: [], questions: [], answers: []};
+      db = {seq: 17, classroom: (db && db.classroom) || {room: "ISAD", date: "", teacher: "丁老师（演示）", status: "open"}, danmaku: [], questions: [], answers: [], checkins: [], checkinState: {date: "", active: false, openedAt: null, closedAt: null}};
       ctl.failRate = 0; ctl.failNext = 0; ctl.calls = 0; save();
     },
     setFailRate: function(p){ ctl.failRate = Math.max(0, Math.min(1, Number(p) || 0)); },

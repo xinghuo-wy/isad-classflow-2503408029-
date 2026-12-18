@@ -510,3 +510,17 @@ node tools/run-tests.js
 - **同步改动**：`classflow.js` 的 `buildArchiveFiles()`；`test/suite.js` 归档模块断言中的文件名；`03/04/07` 文档、`data/README.md`、`05` 说明；本机已有归档 `课堂记录/*`、`data/classroom/*` 六个文件一并改名（`git` 显示为重命名）。
 - **证据说明**：`S6-归档落地.png` 拍摄于改名之前，显示的是旧英文名，已在 `05` 说明与截图 README 中注明「截图为旧文件名、现文件名为中文名」，避免与现状矛盾。
 - **验证**：`node --check` 通过；167 项断言失败 0（归档模块断言已按新文件名校验通过）。
+
+---
+
+## 49. 本次提交 feat: 课堂签到功能与签到记录（按日期命名 xlsx）
+
+- **需求**：新增课堂签到；签到记录像答题记录一样单独存一个文件夹，按日期命名为 `YYYY年M月D日签到记录.xlsx`（如 `2026年12月18日签到记录.xlsx`），内容包括签到名单、请假名单、未签到名单。
+- **数据层**：`mock/cloud-mock.js` 新增 `checkins` / `checkinState`（旧 localStorage 自动迁移），接口 `getCheckinState / openCheckin / closeCheckin / submitCheckin / fetchCheckins`；`CFMock.clear()` 一并清空。`classflow-cloud.js` 同步加入同名方法（真实云端需 `cf_checkins` 与 `cf_checkin_state` 两张表，演示走 mock）。
+- **交互**：
+  - 教师端工具栏新增「课堂签到」：发起签到 / 结束签到 / 保存签到记录；面板实时展示签到、请假（名单中状态为「请假」）、未签到三张名单与签到率；
+  - 学生端新增签到卡片：签到进行中显示「立即签到」，已签到显示时间，名单状态为请假则不显示签到按钮；重复签到、结束后签到均被拒绝；
+  - 签到状态与名单并入 2 秒轮询（`pullCheckin`），随教师发起/结束即时刷新。
+- **留档**：`saveCheckinToFolder()` 调 `loadXlsxLib()` 生成工作簿，`writeRecords(RECORD_DIR.checkin, ...)` 写入 `签到记录/<YYYY年M月D日>签到记录.xlsx`，含「签到概览 / 签到名单 / 请假名单 / 未签到名单」四张表；`签到记录/` 已加入 `.gitignore`（含真实姓名不入仓）。
+- **验证**：`node --check` 三文件通过；**180 项**断言失败 0（新增「签到」模块 13 条）；Node 桩实跑 mock：发起 → 张三签到 → 重复被拒 → 结束 → 结束后被拒 → 整理出 签到[张三,王五,外校同学] / 请假[李四] / 未签到[赵六] / 签到率 50%；生成 `2026年12月18日签到记录.xlsx` 并用 SheetJS 读回四张表内容正确。
+- **文档**：`04` §3.3、`05` 说明六·补、`07` 留档目录表、`demo.html` 演示清单 S9、断言数 167→180 同步更新。

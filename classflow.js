@@ -75,8 +75,9 @@
     githubToken: "",
     recordRoot: null,
     apiWrite: null,
-    live: {dmStop:null, qStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
-      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiPicks:{}, stuQuestions:[], subjDrafts:{}}
+    live: {dmStop:null, qStop:null, cStop:null, lastDm:0, lastQ:0, currentQ:0, dmList:[], questions:[],
+      running:false, room:"", fails:0, seenDm:{}, seenQ:{}, submitted:{}, multiPicks:{}, stuQuestions:[], subjDrafts:{}},
+    checkin: {active:false, date:"", openedAt:null, records:[]}
   };
 
   function cloud(){ return window.ClassFlowCloud || null; }
@@ -418,7 +419,7 @@
      ① 默认写到项目内的同名子目录，由本地服务（/api/write）直写，不需要选择目录；
      ② 可一键切换到自定义目录，文件仍落在同名子目录下；
      ③ 两者都不可用时退化为下载。 */
-  var RECORD_DIR = {archive: "课堂记录", answers: "答题记录", roster: "名单记录"};
+  var RECORD_DIR = {archive: "课堂记录", answers: "答题记录", roster: "名单记录", checkin: "签到记录"};
 
   function recordRootLabel(){
     if(state.recordRoot) return "自定义目录：" + esc(state.recordRoot.name || "已选择");
@@ -800,6 +801,11 @@
           else saveToRepo();
         });
       }
+      else if(a === "checkinOpen") openCheckinPanel();
+      else if(a === "checkinStart") startCheckin();
+      else if(a === "checkinStop") stopCheckin();
+      else if(a === "checkinSave") saveCheckinToFolder();
+      else if(a === "checkinDo") doStudentCheckin();
       else if(a === "archiveBundle") downloadArchiveBundle();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
@@ -1225,6 +1231,7 @@
   function stopLiveSync(){
     if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
     if(state.live.qStop){ state.live.qStop(); state.live.qStop = null; }
+    if(state.live.cStop){ state.live.cStop(); state.live.cStop = null; }
     state.live.running = false;
     state.live.room = "";
   }
@@ -1247,6 +1254,9 @@
     }
     state.live.dmStop = cloud().poll(function(){ return pullDanmaku(id); });
     state.live.qStop = cloud().poll(function(){ return pullQuestions(id); });
+    if(typeof cloud().getCheckinState === "function"){
+      state.live.cStop = cloud().poll(function(){ return pullCheckin(id); });
+    }
   }
   function liveStatus(text, degraded, withRetry){
     var el = byId("cfLiveStatus");
@@ -1294,6 +1304,7 @@
       /* 连续失败达到阈值：停止定时器，避免空转与无意义请求堆积 */
       if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }
       if(state.live.qStop){ state.live.qStop(); state.live.qStop = null; }
+      if(state.live.cStop){ state.live.cStop(); state.live.cStop = null; }
       state.live.running = false;
       var hint = "";
       var fr = (window.CFMock && window.CFMock.stats) ? ((window.CFMock.stats() || {}).failRate || 0) : 0;
@@ -1346,6 +1357,24 @@
       }
       else refreshTeacherList();
       markSyncOk();
+    }).catch(function(err){ markSyncFail(err); });
+  }
+  /* 每 2 秒同步签到状态与当日签到名单；学生端刷新签到卡片，教师端若正开着签到面板则同步刷新 */
+  function pullCheckin(id){
+    if(!hasCloud() || typeof cloud().getCheckinState !== "function") return Promise.resolve();
+    return cloud().getCheckinState().then(function(st){
+      var date = (st && st.date) || todayKey();
+      return cloud().fetchCheckins(date).then(function(recs){
+        state.checkin = {
+          active: !!(st && st.active),
+          date: date,
+          openedAt: (st && st.openedAt) || null,
+          records: recs || []
+        };
+        if(id.role === "student") renderStudentCheckin();
+        else syncCheckinPanel();
+        markSyncOk();
+      });
     }).catch(function(err){ markSyncFail(err); });
   }
   /* ---------------- 题目图片 ---------------- */
@@ -1566,6 +1595,7 @@
       '<div class="cf-live-head"><span class="cf-badge teacher">教师端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
       '<div class="cf-archive-bar"><button type="button" class="cf-btn ghost" data-cf-modal="overall">全班答题总览</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="checkinOpen">课堂签到</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="changeCode">修改教师口令</button>' +
       '<button type="button" class="cf-btn" data-cf-modal="archiveOpen">结束课堂并归档</button>' +
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
@@ -2348,6 +2378,7 @@
       '<div class="cf-live-head"><span class="cf-badge">学生端</span> 课堂 ' + esc(id.room || cloud().config.defaultRoom) + ' · ' + esc(id.nickname) +
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
       '<div id="cfLiveStatus" class="cf-live-status">同步状态加载中…</div>' +
+      '<h4 class="cf-h4">课堂签到</h4><div id="cfStuCheckin" class="cf-stu-checkin"><div class="cf-empty">签到状态加载中…</div></div>' +
       '<label class="cf-field"><span>发送弹幕到教师端</span><input id="cfLiveDmText" type="text" maxlength="200" placeholder="输入弹幕，回车发送"></label>' +
       '<button type="button" class="cf-btn" data-cf-modal="liveSend">发送弹幕</button>' +
       '<h4 class="cf-h4">已发布题目（可上下滑动查看）</h4>' +
@@ -2359,6 +2390,7 @@
     state.live.subjDrafts = {};
     if(!state.live.running) startLiveSync();
     refreshLiveStatus();
+    renderStudentCheckin();
     loadStudentQuestions();
     var qbox = byId("cfLiveQuestions");
     if(qbox && !qbox.__bound){ qbox.__bound = true; qbox.addEventListener("click", onStudentQuestionClick); }
@@ -2599,6 +2631,7 @@
     state.live.submitted = {}; state.live.dmList = []; state.live.questions = [];
     state.live.multiPicks = {}; state.live.stuQuestions = []; state.live.subjDrafts = {};
     state.live.fails = 0; state.live.room = "";
+    state.checkin = {active:false, date:"", openedAt:null, records:[]};
     var qbox = byId("cfLiveQuestions");
     if(qbox) qbox.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
     var qboxOld = byId("cfLiveQuestion");
@@ -2612,6 +2645,278 @@
       if(state.live.room && state.modal.querySelector("#cfLiveDmList")) refreshTeacherList();
     }
     return out;
+  }
+  /* ---------------- 课堂签到（教师发起 → 学生签到 → 保存记录） ---------------- */
+  function p2(n){ return (n < 10 ? "0" : "") + n; }
+  function todayKey(){
+    var d = new Date();
+    return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  }
+  /* 2026-12-18 → 2026年12月18日（用于文件名与展示） */
+  function cnDate(dateStr){
+    var m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if(!m) return String(dateStr || "");
+    return m[1] + "年" + parseInt(m[2], 10) + "月" + parseInt(m[3], 10) + "日";
+  }
+  function fmtDateTime(iso){
+    if(!iso) return "";
+    var d = new Date(iso);
+    if(isNaN(d.getTime())) return String(iso);
+    return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes()) + ":" + p2(d.getSeconds());
+  }
+  function fmtClock(iso){
+    if(!iso) return "";
+    var d = new Date(iso);
+    if(isNaN(d.getTime())) return String(iso).slice(11, 16);
+    return p2(d.getHours()) + ":" + p2(d.getMinutes());
+  }
+  /* 纯函数：把「名单 + 当日签到记录」整理成 签到 / 请假 / 未签到 三张名单。
+     - 请假：名单中状态为「请假」的学生（无需签到）；
+     - 未签到：名单中既不签到也非请假的学生；
+     - 签到：当日有签到记录的学生（昵称匹配名单姓名；不在名单里的也保留并标「不在名单」）。 */
+  function checkinSummary(rosterStudents, records, date){
+    var list = Array.isArray(rosterStudents) ? rosterStudents : [];
+    var recs = (records || []).filter(function(r){ return !date || r.date === date; });
+    var signMap = {}, signOrder = [];
+    recs.forEach(function(r){
+      if(r.status && r.status !== "signed") return;
+      var nm = trim(r.nickname || r.display_name || r.name || "");
+      if(!nm || signMap[nm]) return;
+      signMap[nm] = r;
+      signOrder.push(nm);
+    });
+    var signed = [], leave = [], absent = [], inRoster = {};
+    list.forEach(function(st){
+      var nm = trim(st.姓名 || st.name || "");
+      if(!nm) return;
+      if(signMap[nm]){
+        inRoster[nm] = true;
+        signed.push({name: nm, sid: trim(st.学号 || ""), time: signMap[nm].created_at || "", remark: trim(st.备注 || "")});
+      } else if(trim(st.状态 || "") === "请假"){
+        leave.push({name: nm, sid: trim(st.学号 || ""), remark: trim(st.备注 || "")});
+      } else {
+        absent.push({name: nm, sid: trim(st.学号 || ""), remark: ""});
+      }
+    });
+    signOrder.forEach(function(nm){
+      if(inRoster[nm]) return;
+      signed.push({name: nm, sid: "", time: signMap[nm].created_at || "", remark: "不在名单"});
+    });
+    signed.sort(function(a, b){ return String(a.time || "").localeCompare(String(b.time || "")); });
+    var rosterCount = list.length;
+    return {
+      date: date,
+      total: rosterCount || signed.length,
+      signed: signed,
+      leave: leave,
+      absent: absent,
+      signedCount: signed.length,
+      leaveCount: leave.length,
+      absentCount: absent.length,
+      rate: rosterCount ? pctOf(Object.keys(inRoster).length, rosterCount) : "—"
+    };
+  }
+  /* 签到记录四张表（纯数据，便于测试与 xlsx 组装） */
+  function checkinAoa(sum, room, date){
+    var s = sum || {};
+    var signed = s.signed || [], leave = s.leave || [], absent = s.absent || [];
+    var overview = [
+      ["项目", "数值"],
+      ["日期", cnDate(date)],
+      ["课堂号", room],
+      ["应到人数", s.total],
+      ["已签到人数", s.signedCount],
+      ["请假人数", s.leaveCount],
+      ["未签到人数", s.absentCount],
+      ["签到率", s.rate]
+    ];
+    var sheetSigned = [["序号", "姓名", "学号", "签到时间", "备注"]].concat(signed.map(function(x, i){
+      return [i + 1, x.name, x.sid || "—", x.time ? fmtDateTime(x.time) : "—", x.remark || ""];
+    }));
+    var sheetLeave = [["序号", "姓名", "学号", "备注"]].concat(leave.map(function(x, i){
+      return [i + 1, x.name, x.sid || "—", x.remark || ""];
+    }));
+    var sheetAbsent = [["序号", "姓名", "学号"]].concat(absent.map(function(x, i){
+      return [i + 1, x.name, x.sid || "—"];
+    }));
+    return {overview: overview, signed: sheetSigned, leave: sheetLeave, absent: sheetAbsent};
+  }
+  function buildCheckinXlsx(XLSX, room, date, sum){
+    var aoa = checkinAoa(sum, room, date);
+    var wb = XLSX.utils.book_new();
+    var ws0 = XLSX.utils.aoa_to_sheet(aoa.overview);
+    ws0["!cols"] = [{wch: 18}, {wch: 22}];
+    XLSX.utils.book_append_sheet(wb, ws0, "签到概览");
+    var ws1 = XLSX.utils.aoa_to_sheet(aoa.signed);
+    ws1["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}, {wch: 20}, {wch: 16}];
+    XLSX.utils.book_append_sheet(wb, ws1, "签到名单");
+    var ws2 = XLSX.utils.aoa_to_sheet(aoa.leave);
+    ws2["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}, {wch: 24}];
+    XLSX.utils.book_append_sheet(wb, ws2, "请假名单");
+    var ws3 = XLSX.utils.aoa_to_sheet(aoa.absent);
+    ws3["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}];
+    XLSX.utils.book_append_sheet(wb, ws3, "未签到名单");
+    return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
+  }
+  function saveCheckinToFolder(){
+    if(!hasCloud() || typeof cloud().fetchCheckins !== "function"){ toast("当前数据层不支持签到", "warn"); return; }
+    var id = (cloud().getIdentity && cloud().getIdentity()) || {};
+    var room = id.room || (state.live && state.live.room) || "ISAD";
+    var date = (state.checkin && state.checkin.date) || todayKey();
+    var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
+    ready.then(function(ok){
+      if(!ok){ openSaveHelp("签到记录"); return; }
+      return cloud().fetchCheckins(date).then(function(recs){
+        var sum = checkinSummary(state.roster.学生 || [], recs || [], date);
+        return loadXlsxLib().then(function(XLSX){
+          var b64 = buildCheckinXlsx(XLSX, room, date, sum);
+          var fileName = cnDate(date) + "签到记录.xlsx";
+          var files = {};
+          files[fileName] = {__b64: b64};
+          return writeRecords(RECORD_DIR.checkin, files).then(function(res){
+            toast("已保存 " + res.target + "/" + fileName + "（签到 " + sum.signedCount + " · 请假 " + sum.leaveCount + " · 未签到 " + sum.absentCount + "）");
+          });
+        });
+      });
+    }).catch(function(err){
+      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("签到记录"); return; }
+      toast("写入失败：" + (err.message || ""), "warn");
+    });
+  }
+  function openCheckinPanel(){
+    var body =
+      '<div id="cfCheckinState" class="cf-live-status">签到状态加载中…</div>' +
+      '<div id="cfCheckinBody"><div class="cf-empty">加载签到数据…</div></div>' +
+      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」；同一学生当天只记一次。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」。</p>';
+    var foot =
+      '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("课堂签到", body, foot);
+    loadCheckinPanel();
+  }
+  function loadCheckinPanel(){
+    if(!hasCloud() || typeof cloud().getCheckinState !== "function"){
+      var el0 = byId("cfCheckinState");
+      if(el0){ el0.className = "cf-live-status is-degraded"; el0.textContent = "当前数据层未启用签到"; }
+      return;
+    }
+    cloud().getCheckinState().then(function(st){
+      var date = (st && st.date) || todayKey();
+      return cloud().fetchCheckins(date).then(function(recs){
+        state.checkin = {active: !!(st && st.active), date: date, openedAt: (st && st.openedAt) || null, records: recs || []};
+        renderCheckinPanel();
+      });
+    }).catch(function(err){
+      var el = byId("cfCheckinState");
+      if(el){ el.className = "cf-live-status is-degraded"; el.textContent = "读取签到状态失败：" + (err && err.message ? err.message : "未知错误"); }
+    });
+  }
+  function syncCheckinPanel(){
+    if(!byId("cfCheckinBody")) return;
+    renderCheckinPanel();
+  }
+  function renderCheckinPanel(){
+    var stateEl = byId("cfCheckinState"), bodyEl = byId("cfCheckinBody");
+    if(!stateEl || !bodyEl) return;
+    var c = state.checkin || {};
+    var date = c.date || todayKey();
+    var sum = checkinSummary(state.roster.学生 || [], c.records || [], date);
+    stateEl.className = "cf-live-status";
+    stateEl.innerHTML = "签到日期 " + esc(cnDate(date)) + " · " + (c.active ? "签到进行中" : "未发起 / 已结束") +
+      (c.openedAt ? " · 发起时间 " + esc(fmtClock(c.openedAt)) : "");
+    var kpi = '<div class="cf-checkin-kpi">' +
+      '<span class="cf-kpi"><b>' + sum.signedCount + '</b><i>已签到</i></span>' +
+      '<span class="cf-kpi"><b>' + sum.leaveCount + '</b><i>请假</i></span>' +
+      '<span class="cf-kpi"><b>' + sum.absentCount + '</b><i>未签到</i></span>' +
+      '<span class="cf-kpi"><b>' + sum.total + '</b><i>应到</i></span>' +
+      '<span class="cf-kpi"><b>' + esc(sum.rate) + '</b><i>签到率</i></span>' +
+      '</div>';
+    function list(title, rows, fmt, empty){
+      var h = '<div class="cf-checkin-sec"><div class="cf-checkin-sec-title">' + esc(title) + ' <span class="cf-sub">' + rows.length + ' 人</span></div>';
+      if(!rows.length) h += '<div class="cf-empty">' + esc(empty) + '</div>';
+      else h += '<div class="cf-checkin-list">' + rows.map(function(x, i){
+        return '<span class="cf-checkin-item">' + (i + 1) + '. ' + esc(fmt(x)) + '</span>';
+      }).join("") + '</div>';
+      return h + '</div>';
+    }
+    bodyEl.innerHTML = kpi +
+      list("签到名单", sum.signed, function(x){
+        return x.name + (x.sid ? "（" + x.sid + "）" : "") + (x.time ? " · " + fmtClock(x.time) : "") + (x.remark ? " · " + x.remark : "");
+      }, "暂无学生签到") +
+      list("请假名单", sum.leave, function(x){
+        return x.name + (x.sid ? "（" + x.sid + "）" : "") + (x.remark ? " · " + x.remark : "");
+      }, "暂无请假学生（名单中状态为「请假」自动列入）") +
+      list("未签到名单", sum.absent, function(x){
+        return x.name + (x.sid ? "（" + x.sid + "）" : "");
+      }, "没有未签到的学生");
+    var foot = state.modal && state.modal.querySelector(".cf-modal-foot");
+    if(foot){
+      foot.innerHTML =
+        (c.active
+          ? '<button type="button" class="cf-btn danger" data-cf-modal="checkinStop">结束签到</button>'
+          : '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>') +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    }
+  }
+  function startCheckin(){
+    if(!hasCloud() || typeof cloud().openCheckin !== "function"){ toast("当前数据层不支持签到", "warn"); return; }
+    cloud().openCheckin().then(function(){
+      toast("已发起签到，学生端可点「立即签到」");
+      loadCheckinPanel();
+    }).catch(function(err){ toast((err && err.message) || "发起签到失败", "warn"); });
+  }
+  function stopCheckin(){
+    if(!hasCloud() || typeof cloud().closeCheckin !== "function"){ toast("当前数据层不支持签到", "warn"); return; }
+    cloud().closeCheckin().then(function(){
+      toast("签到已结束，可点「保存签到记录」");
+      loadCheckinPanel();
+    }).catch(function(err){ toast((err && err.message) || "结束签到失败", "warn"); });
+  }
+  function renderStudentCheckin(){
+    var box = byId("cfStuCheckin");
+    if(!box) return;
+    var id = liveIdentity();
+    if(!id){ box.innerHTML = '<div class="cf-empty">未进入课堂</div>'; return; }
+    var c = state.checkin || {};
+    var date = c.date || todayKey();
+    var nm = trim(id.nickname);
+    var mine = (c.records || []).filter(function(r){
+      return r.date === date && trim(r.nickname) === nm && (!r.status || r.status === "signed");
+    })[0] || null;
+    var rosterRow = (state.roster.学生 || []).filter(function(st){ return trim(st.姓名) === nm; })[0] || null;
+    if(mine){
+      box.innerHTML = '<div class="cf-checkin-mine is-ok"><b>已签到</b> · ' + esc(fmtClock(mine.created_at)) +
+        (c.active ? " · 签到进行中" : " · 签到已结束") + '</div>';
+      return;
+    }
+    if(rosterRow && trim(rosterRow.状态) === "请假"){
+      box.innerHTML = '<div class="cf-checkin-mine is-leave"><b>名单状态：请假</b> · 无需签到' +
+        (rosterRow.备注 ? "（" + esc(rosterRow.备注) + "）" : "") + '</div>';
+      return;
+    }
+    if(c.active){
+      box.innerHTML = '<div class="cf-checkin-mine is-active"><b>签到进行中</b> · 请完成今日签到' +
+        '<button type="button" class="cf-btn cf-checkin-btn" data-cf-modal="checkinDo">立即签到</button></div>';
+      return;
+    }
+    box.innerHTML = '<div class="cf-checkin-mine"><b>教师尚未发起签到</b></div>';
+  }
+  function doStudentCheckin(){
+    if(!hasCloud() || typeof cloud().submitCheckin !== "function"){ toast("当前数据层不支持签到", "warn"); return; }
+    cloud().submitCheckin().then(function(){
+      toast("签到成功");
+      return cloud().getCheckinState().then(function(st){
+        var date = (st && st.date) || todayKey();
+        return cloud().fetchCheckins(date).then(function(recs){
+          state.checkin = {active: !!(st && st.active), date: date, openedAt: (st && st.openedAt) || null, records: recs || []};
+          renderStudentCheckin();
+        });
+      });
+    }).catch(function(err){ toast((err && err.message) || "签到失败", "warn"); });
   }
   function openDanmakuPanel(){
     var body =
@@ -2914,6 +3219,10 @@
     statsAoaDetails: statsAoaDetails,
     buildRecordsXlsx: buildRecordsXlsx,
     buildSubjectiveXlsx: buildSubjectiveXlsx,
+    checkinSummary: checkinSummary,
+    checkinAoa: checkinAoa,
+    buildCheckinXlsx: buildCheckinXlsx,
+    cnDate: cnDate,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
     studentKeyOf: studentKeyOf,

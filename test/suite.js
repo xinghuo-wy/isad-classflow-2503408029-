@@ -455,6 +455,37 @@
     eq("多选", "未选任何项不计入有效作答", CF.statsOf([{id: 1, display_name: "钱七", choice: null, choices: []}], -2, [0, 2]).total, 0);
   }
 
+  /* ---------------- 课堂签到 ---------------- */
+  function testCheckin(CF){
+    eq("签到", "cnDate 转中文日期", CF.cnDate("2026-12-18"), "2026年12月18日");
+    var roster = [
+      {学号: "2503408001", 姓名: "张三", 专业: "信管", 状态: "正常", 备注: ""},
+      {学号: "2503408002", 姓名: "李四", 专业: "信管", 状态: "请假", 备注: "病假"},
+      {学号: "2503408003", 姓名: "王五", 专业: "信管", 状态: "正常", 备注: ""},
+      {学号: "2503408004", 姓名: "赵六", 专业: "信管", 状态: "迟到", 备注: ""}
+    ];
+    var recs = [
+      {id: 1, date: "2026-12-18", nickname: "张三", status: "signed", created_at: "2026-12-18T09:01:00+08:00"},
+      {id: 2, date: "2026-12-18", nickname: "王五", status: "signed", created_at: "2026-12-18T09:02:00+08:00"},
+      {id: 3, date: "2026-12-18", nickname: "外校同学", status: "signed", created_at: "2026-12-18T09:03:00+08:00"},
+      {id: 4, date: "2026-12-17", nickname: "赵六", status: "signed", created_at: "2026-12-17T09:00:00+08:00"}
+    ];
+    var sum = CF.checkinSummary(roster, recs, "2026-12-18");
+    eq("签到", "签到人数含名单外记录", sum.signedCount, 3);
+    eq("签到", "请假名单按名单状态", sum.leaveCount, 1);
+    eq("签到", "请假名单为李四", sum.leave.map(function(x){ return x.name; }).join(","), "李四");
+    eq("签到", "未签到名单为赵六（迟到≠请假，且只算当日）", sum.absent.map(function(x){ return x.name; }).join(","), "赵六");
+    eq("签到", "应到人数取名单总数", sum.total, 4);
+    eq("签到", "签到率按名单内已签到计", sum.rate, "50%");
+    ok("签到", "名单外签到标「不在名单」", sum.signed.some(function(x){ return x.name === "外校同学" && x.remark === "不在名单"; }));
+    var aoa = CF.checkinAoa(sum, "ISAD", "2026-12-18");
+    eq("签到", "xlsx 签到名单表头", aoa.signed[0].join("|"), "序号|姓名|学号|签到时间|备注");
+    eq("签到", "xlsx 请假名单表头", aoa.leave[0].join("|"), "序号|姓名|学号|备注");
+    eq("签到", "xlsx 未签到名单表头", aoa.absent[0].join("|"), "序号|姓名|学号");
+    eq("签到", "xlsx 请假名单首行", aoa.leave[1][1] + "|" + aoa.leave[1][3], "李四|病假");
+    eq("签到", "xlsx 概览含日期与签到率", aoa.overview[1][1] + "|" + aoa.overview[7][1], "2026年12月18日|50%");
+  }
+
   function run(){
     rows = []; pass = 0; fail = 0;
     var CF = window.ClassFlow;
@@ -469,6 +500,7 @@
       testStem(CF);
       testSubjective(CF);
       testMulti(CF);
+      testCheckin(CF);
     } catch(e){
       ok("套件", "执行期间未抛异常", false, e && e.message);
     }

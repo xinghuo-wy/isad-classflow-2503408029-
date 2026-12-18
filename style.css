@@ -620,3 +620,17 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 /* 关键：禁止卡片在受限高度的 flex 列里被压缩，否则内容溢出会与下一张卡片重叠 */
 .cf-stu-q{flex:0 0 auto;min-height:auto;margin:0}
 .cf-stu-q .cf-subj-input{width:100%}
+
+/* ---------- 课堂签到 ---------- */
+.cf-stu-checkin{margin:4px 0 10px}
+.cf-checkin-mine{display:flex;align-items:center;flex-wrap:wrap;gap:6px;border:1px solid var(--line);background:#f7fafb;border-radius:8px;padding:8px 12px;font-size:13px}
+.cf-checkin-mine.is-ok{border-color:#9fd6c8;background:#eef8f5;color:#0f5c4f}
+.cf-checkin-mine.is-active{border-color:var(--teal);background:#eaf6f3;color:#0f5c4f}
+.cf-checkin-mine.is-leave{border-color:#e6d29a;background:#fbf6e8;color:#7a5b12}
+.cf-checkin-btn{margin-left:auto;padding:5px 14px}
+.cf-checkin-kpi{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.cf-checkin-kpi .cf-kpi{flex:1 1 84px;min-width:78px}
+.cf-checkin-sec{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:#fff}
+.cf-checkin-sec-title{font-size:13px;font-weight:700;margin-bottom:6px;color:#12586b}
+.cf-checkin-list{display:flex;flex-wrap:wrap;gap:6px}
+.cf-checkin-item{font-size:12.5px;background:#f2f7f8;border-radius:6px;padding:3px 9px;line-height:1.5}

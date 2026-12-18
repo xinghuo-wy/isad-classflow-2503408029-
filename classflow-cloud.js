@@ -223,6 +223,73 @@
     }).then(unwrap);
   }
 
+  /* ---------------- 课堂签到 ----------------
+     真实云端需两张表：cf_checkins(id, room, date, nickname, status, created_at) 与
+     cf_checkin_state(room, date, active, opened_at, closed_at)；演示与验证统一走 mock。 */
+  function todayStr(){
+    var d = new Date();
+    var p = function(n){ return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  }
+  function getCheckinState(){
+    var d = todayStr();
+    return ensureClient().then(function(c){
+      return c.database.from("cf_checkin_state")
+        .select("room, date, active, opened_at, closed_at")
+        .eq("room", roomOf()).eq("date", d).limit(1);
+    }).then(unwrap).then(function(rows){
+      var r = (rows && rows[0]) || null;
+      return {room: roomOf(), date: d, active: !!(r && r.active === true),
+        openedAt: r ? (r.opened_at || null) : null, closedAt: r ? (r.closed_at || null) : null};
+    });
+  }
+  function openCheckin(){
+    if(!state.identity || state.identity.role !== "teacher") return Promise.reject(new Error("仅教师可发起签到"));
+    var d = todayStr(), t = new Date().toISOString();
+    return ensureClient().then(function(c){
+      return c.database.from("cf_checkin_state")
+        .upsert({room: roomOf(), date: d, active: true, opened_at: t, closed_at: null}, {onConflict: "room,date"})
+        .select("room, date, active, opened_at");
+    }).then(unwrap);
+  }
+  function closeCheckin(){
+    if(!state.identity || state.identity.role !== "teacher") return Promise.reject(new Error("仅教师可结束签到"));
+    var d = todayStr(), t = new Date().toISOString();
+    return ensureClient().then(function(c){
+      return c.database.from("cf_checkin_state")
+        .upsert({room: roomOf(), date: d, active: false, closed_at: t}, {onConflict: "room,date"})
+        .select("room, date, active, closed_at");
+    }).then(unwrap);
+  }
+  function submitCheckin(){
+    if(!state.identity) return Promise.reject(new Error("请先进入课堂"));
+    if(state.identity.role === "teacher") return Promise.reject(new Error("教师身份无需签到"));
+    var d = todayStr(), nm = trim(state.identity.nickname);
+    return getCheckinState().then(function(st){
+      if(!st.active) throw new Error("签到未开始或已结束");
+      return ensureClient().then(function(c){
+        return c.database.from("cf_checkins")
+          .select("id").eq("room", roomOf()).eq("date", d).eq("nickname", nm).limit(1);
+      }).then(unwrap).then(function(rows){
+        if(rows && rows.length) throw new Error("今日已签到，无需重复签到");
+        return ensureClient().then(function(c){
+          return c.database.from("cf_checkins")
+            .insert({room: roomOf(), date: d, nickname: nm, status: "signed"})
+            .select("id, room, date, nickname, status, created_at");
+        }).then(unwrap).then(function(r){ return (r && r[0]) || r; });
+      });
+    });
+  }
+  function fetchCheckins(dateStr){
+    var d = trim(dateStr) || todayStr();
+    return ensureClient().then(function(c){
+      return c.database.from("cf_checkins")
+        .select("id, room, date, nickname, status, created_at")
+        .eq("room", roomOf()).eq("date", d)
+        .order("id", {ascending: true}).limit(1000);
+    }).then(unwrap);
+  }
+
   /* ---------------- 轮询调度 ---------------- */
   function poll(task, ms){
     var timer = null, stopped = false;
@@ -253,6 +320,11 @@
     fetchAnswers: fetchAnswers,
     fetchAllAnswers: fetchAllAnswers,
     fetchQuestionKeys: fetchQuestionKeys,
+    getCheckinState: getCheckinState,
+    openCheckin: openCheckin,
+    closeCheckin: closeCheckin,
+    submitCheckin: submitCheckin,
+    fetchCheckins: fetchCheckins,
     poll: poll
   };
 })();
