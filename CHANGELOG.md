@@ -491,3 +491,12 @@ node tools/run-tests.js
   - `studentQuestionCard()` / `renderStudentQuestions()` / `onStudentQuestionClick()`：按题号逐题渲染与分发点击；多选勾选状态 `state.live.multiPicks[qid]`、主观题草稿 `state.live.subjDrafts[qid]` 按题分别保存，重绘不丢失；
   - CSS：`.cf-stu-questions`（`max-height:44vh; overflow-y:auto`）实现上下滑动。
 - **验证**：`node --check` 通过；167 项断言失败 0。
+
+---
+
+## 47. 本次提交 fix: 学生端多题列表中题目卡片相互重叠
+
+- **现象**：学生端连续多道题时，题目卡片被压扁，题干/选项文字与下一张卡片重叠（截图可见 `#1` 的 B 选项压在 `#101` 标题上）。
+- **根因**：`.cf-stu-questions` 是受 `max-height:44vh` 约束的纵向 flex 容器且 `overflow-y:auto`，子项 `.cf-stu-q` 默认 `flex-shrink:1`，总高度超出时所有卡片被等比例压缩，内容溢出到下一张卡片上。
+- **修复**：`.cf-stu-q` 增加 `flex:0 0 auto`（禁止收缩），卡片按内容完整高度排列，由外层容器滚动。
+- **验证**：`node --check` 通过；167 项断言失败 0。

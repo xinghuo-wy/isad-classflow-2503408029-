@@ -617,5 +617,6 @@ table.cf-ov td.num{text-align:right;font-variant-numeric:tabular-nums}
 
 /* ---------- 学生端：已发布题目列表（可上下滑动） ---------- */
 .cf-stu-questions{display:flex;flex-direction:column;gap:10px;max-height:44vh;min-height:120px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0}
-.cf-stu-q{margin:0}
+/* 关键：禁止卡片在受限高度的 flex 列里被压缩，否则内容溢出会与下一张卡片重叠 */
+.cf-stu-q{flex:0 0 auto;min-height:auto;margin:0}
 .cf-stu-q .cf-subj-input{width:100%}
