@@ -621,3 +621,15 @@ node tools/run-tests.js
 - **实现**：`classflow.js` 用 `checkinHtml(sum, room, date, session)` 替换 `checkinCsv()`；`saveCheckinToFolder()` 生成 `.html` 文件；导出 `CF.checkinHtml`。
 - **验证**：`node --check` 通过；**187 项**断言失败 0（3 条 HTML 断言：含三份名单标题、含具体姓名与学号、含日期/场次/签到率）；生成的 HTML 实测无 `E+` 科学计数、含全部名单姓名。
 - **文档**：`04` §3.3、`05` 说明、`07` 留档表、`demo.html` S4、断言数 186→187。
+
+---
+
+## 60. 本次提交 feat: 教室电脑局域网课堂服务器（多设备实时互动）
+
+- **目标**：全班（≤100 人）在教室同一 Wi-Fi 下用手机/电脑实时互动（弹幕、题目、答卷统计、签到），零成本、零外部依赖、教师机即可跑。
+- **新增文件**：
+  - `server/classroom-server.js`：零依赖 Node HTTP 服务，内存 + `server/classroom-db.json` 持久化；实现 `/api/danmaku`、`/api/questions`、`/api/questions/keys`、`/api/answers`、`/api/answers/all`、`/api/checkin/state|open|close|submit|records|mark`、`/api/admin/clear`；兼容 `POST /api/write`（仅回环地址、仅允许 4 个留档目录，供教师本机保存答题/签到/归档文件）；`/demo.html` 响应时把 `mock/cloud-mock.js` 替换为 `cloud-http.js`；禁止访问 `server/` 与数据库文件；启动打印教师/学生地址；
+  - `cloud-http.js`：与 `ClassFlowCloud` 完全同接口的 HTTP 适配层（身份仍存 localStorage，教师操作带 `X-CF-Role` 头；提供 `CFMock` 兼容壳供 demo 清理按钮使用）；
+  - `启动课堂服务器.cmd`（UTF-8 控制台，`chcp 65001`）；`server/README.md` 使用与排错说明。
+- **验证**：启动服务器（端口 18080）实测——demo.html 注入 `cloud-http.js`；经适配层完成教师发布单选/多选、学生取题、单选/多选作答、学生取答案键被拒、弹幕发送/读取、学生发起签到被拒、教师发起签到/学生签到/重复签到被拒、多场次签到、教师补签、`/api/write` 写文件成功且测试文件已清理、`/server/classroom-db.json` 返回 403；`node --check` 通过；187 项断言失败 0。
+- **文档**：`07` §1.1 表与新增 §1.6、`00` 目录树、`.gitignore` 忽略 `server/classroom-db.json`。

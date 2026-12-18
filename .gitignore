@@ -25,3 +25,8 @@ desktop.ini
 课堂记录/
 名单记录/
 签到记录/
+server/classroom-db.json
+server/classroom-db.json.tmp
+
+# 本机导入的原始名单文件（含真实姓名，不入仓）
+学生选课名单.xls
