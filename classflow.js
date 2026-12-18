@@ -2851,33 +2851,26 @@
     }));
     return {overview: overview, signed: sheetSigned, leave: sheetLeave, absent: sheetAbsent};
   }
-  function buildCheckinXlsx(XLSX, room, date, sum){
-    var aoa = checkinAoa(sum, room, date);
-    var wb = XLSX.utils.book_new();
-    var ws0 = XLSX.utils.aoa_to_sheet(aoa.overview);
-    ws0["!cols"] = [{wch: 18}, {wch: 22}];
-    /* 签到率写成数值 + 百分比格式：与其他数值一样右对齐，不再左对齐 */
-    for(var r0 = 1; r0 < aoa.overview.length; r0++){
-      if(aoa.overview[r0][0] === "签到率" && typeof aoa.overview[r0][1] === "string"){
-        var num0 = parseFloat(aoa.overview[r0][1]);
-        if(isFinite(num0)){
-          var rc0 = ws0[XLSX.utils.encode_cell({r: r0, c: 1})];
-          if(rc0){ rc0.v = num0 / 100; rc0.t = "n"; rc0.z = "0.0%"; delete rc0.w; }
-        }
-      }
-    }
-    /* 名单工作表放前面：打开文件首先看到具体名单，统计概览放最后 */
-    var ws1 = XLSX.utils.aoa_to_sheet(aoa.signed);
-    ws1["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}, {wch: 20}, {wch: 16}];
-    XLSX.utils.book_append_sheet(wb, ws1, "签到名单");
-    var ws2 = XLSX.utils.aoa_to_sheet(aoa.leave);
-    ws2["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}, {wch: 24}];
-    XLSX.utils.book_append_sheet(wb, ws2, "请假名单");
-    var ws3 = XLSX.utils.aoa_to_sheet(aoa.absent);
-    ws3["!cols"] = [{wch: 6}, {wch: 14}, {wch: 14}];
-    XLSX.utils.book_append_sheet(wb, ws3, "未签到名单");
-    XLSX.utils.book_append_sheet(wb, ws0, "签到概览");
-    return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
+  /* 签到记录 CSV（UTF-8 带 BOM，Excel / WPS 直接打开）：单文件一张表，从上到下依次为
+     基本信息与统计 → 签到名单 → 请假名单 → 未签到名单，打开即可看到具体名单。 */
+  function checkinCsv(sum, room, date){
+    var a = checkinAoa(sum, room, date);
+    var lines = [];
+    function row(arr){ return (arr || []).map(csvCell).join(","); }
+    lines.push(row([cnDate(date) + "签到记录", "课堂 " + room]));
+    a.overview.slice(1).forEach(function(r){ lines.push(row(r)); });
+    a.signed.forEach(function(r, i){
+      if(i === 0) lines.push("");
+      if(i === 0) lines.push("签到名单（" + Math.max(0, a.signed.length - 1) + " 人）");
+      lines.push(row(r));
+    });
+    lines.push("");
+    lines.push("请假名单（" + Math.max(0, a.leave.length - 1) + " 人）");
+    a.leave.forEach(function(r){ lines.push(row(r)); });
+    lines.push("");
+    lines.push("未签到名单（" + Math.max(0, a.absent.length - 1) + " 人）");
+    a.absent.forEach(function(r){ lines.push(row(r)); });
+    return lines.join("\r\n") + "\r\n";
   }
   /* 一台设备（同一浏览器）同一场次只能为一名学生签到：防止一人切换身份替多人代签。
      局限：清缓存 / 无痕 / 换设备可绕过，彻底解决需账号认证或现场核对；教师可在名单中补签/撤销。 */
@@ -2923,15 +2916,13 @@
       if(!ok){ openSaveHelp("签到记录"); return; }
       return cloud().fetchCheckins(date, session).then(function(recs){
         var sum = checkinSummary(state.roster.学生 || [], recs || [], date);
-        return loadXlsxLib().then(function(XLSX){
-          var b64 = buildCheckinXlsx(XLSX, room, date, sum);
-          /* 同一天多次课用场次号区分：2026年12月18日签到记录1.xlsx / …2.xlsx */
-          var fileName = cnDate(date) + "签到记录" + session + ".xlsx";
-          var files = {};
-          files[fileName] = {__b64: b64};
-          return writeRecords(RECORD_DIR.checkin, files).then(function(res){
-            toast("已保存 " + res.target + "/" + fileName + "（签到 " + sum.signedCount + " · 请假 " + sum.leaveCount + " · 未签到 " + sum.absentCount + "）");
-          });
+        /* 同一天多次课用场次号区分：2026年12月18日签到记录1.csv / …2.csv；
+           单文件一张表，直接显示签到名单、请假名单、未签到名单。 */
+        var fileName = cnDate(date) + "签到记录" + session + ".csv";
+        var files = {};
+        files[fileName] = "\ufeff" + checkinCsv(sum, room, date);
+        return writeRecords(RECORD_DIR.checkin, files).then(function(res){
+          toast("已保存 " + res.target + "/" + fileName + "（签到 " + sum.signedCount + " · 请假 " + sum.leaveCount + " · 未签到 " + sum.absentCount + "）");
         });
       });
     }).catch(function(err){
@@ -2943,7 +2934,7 @@
     var body =
       '<div id="cfCheckinState" class="cf-live-status">签到状态加载中…</div>' +
       '<div id="cfCheckinBody"><div class="cf-empty">加载签到数据…</div></div>' +
-      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」。同一天可多次课：每次发起签到开启一个新场次（第 1、2… 次），新场次不继承上一次的签到状态，同一场次每名学生只记一次。同一浏览器每场次只能为一名学生签到，切换身份代签会被拒绝；个别情况可由教师在下方名单中点「补签 / 撤销」（补签记录会标注「教师补签」）。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」，文件名带场次号（如 2026年12月18日签到记录1.xlsx）。</p>';
+      '<p class="cf-sub">教师点「发起签到」后，学生在学生端点「立即签到」。同一天可多次课：每次发起签到开启一个新场次（第 1、2… 次），新场次不继承上一次的签到状态，同一场次每名学生只记一次。同一浏览器每场次只能为一名学生签到，切换身份代签会被拒绝；个别情况可由教师在下方名单中点「补签 / 撤销」（补签记录会标注「教师补签」）。请假名单取自名单中状态为「请假」的学生。保存位置：项目内「签到记录/」，文件名带场次号（如 2026年12月18日签到记录1.csv），文件内直接列出签到、请假、未签到三份名单。</p>';
     var foot =
       '<button type="button" class="cf-btn" data-cf-modal="checkinStart">发起签到</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="checkinSave">保存签到记录</button>' +
@@ -3401,7 +3392,7 @@
     checkinSummary: checkinSummary,
     applyLeaveToRoster: applyLeaveToRoster,
     checkinAoa: checkinAoa,
-    buildCheckinXlsx: buildCheckinXlsx,
+    checkinCsv: checkinCsv,
     cnDate: cnDate,
     sha256Hex: sha256Hex,
     maskStudentId: maskStudentId,
