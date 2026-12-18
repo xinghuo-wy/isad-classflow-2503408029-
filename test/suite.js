@@ -528,6 +528,44 @@
     }
   }
 
+  /* ---------------- 有效弹幕统计 ---------------- */
+  function testDanmaku(CF){
+    function dm(name, iso, visible){ return {nickname: name, created_at: iso, visible: visible !== false}; }
+    var rows = [
+      dm("张三", "2026-12-18T10:00:00+08:00"),
+      dm("张三", "2026-12-18T10:01:00+08:00"),
+      dm("张三", "2026-12-18T10:02:00+08:00"),
+      dm("李四", "2026-12-18T10:00:00+08:00"),
+      dm("李四", "2026-12-18T10:02:00+08:00"),
+      dm("王五", "2026-12-18T10:00:00+08:00"),
+      dm("王五", "2026-12-18T10:05:00+08:00"),
+      dm("王五", "2026-12-18T10:10:00+08:00"),
+      dm("王五", "2026-12-18T10:15:00+08:00"),
+      dm("赵六", "2026-12-18T10:00:00+08:00"),
+      dm("赵六", "2026-12-18T10:01:00+08:00"),
+      dm("赵六", "2026-12-18T10:01:30+08:00", false)
+    ];
+    var r = CF.danmakuEffectiveStats(rows, 3, 3);
+    var by = {};
+    r.forEach(function(x){ by[x.name] = x; });
+    eq("弹幕", "3 分钟内 3 条计为有效（3 条全有效）", by["张三"].valid, 3);
+    eq("弹幕", "3 分钟内仅 2 条不计有效", by["李四"].valid, 0);
+    eq("弹幕", "跨时间窗口的弹幕不计有效", by["王五"].valid, 0);
+    eq("弹幕", "已隐藏弹幕不计入（赵六剩 2 条不足 n）", by["赵六"].valid, 0);
+    eq("弹幕", "弹幕总数只计未隐藏条数", by["赵六"].total, 2);
+    eq("弹幕", "结果按有效弹幕数降序", r[0].name, "张三");
+    var r2 = CF.danmakuEffectiveStats(rows, 3, 2);
+    var by2 = {};
+    r2.forEach(function(x){ by2[x.name] = x; });
+    eq("弹幕", "n=2 时 3 分钟内 2 条也计有效", by2["李四"].valid, 2);
+    var r3 = CF.danmakuEffectiveStats([
+      dm("钱七", "2026-12-18T10:00:00+08:00"),
+      dm("钱七", "2026-12-18T10:02:00+08:00"),
+      dm("钱七", "2026-12-18T10:04:00+08:00")
+    ], 3, 2);
+    eq("弹幕", "相邻滑动窗口覆盖的 3 条全部有效", r3[0].valid, 3);
+  }
+
   function run(){
     rows = []; pass = 0; fail = 0;
     var CF = window.ClassFlow;
@@ -543,6 +581,7 @@
       testSubjective(CF);
       testMulti(CF);
       testCheckin(CF);
+      testDanmaku(CF);
       testIdentity(window.ClassFlowCloud);
     } catch(e){
       ok("套件", "执行期间未抛异常", false, e && e.message);

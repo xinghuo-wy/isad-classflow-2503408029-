@@ -421,11 +421,11 @@
      ① 默认写到项目内的同名子目录，由本地服务（/api/write）直写，不需要选择目录；
      ② 可一键切换到自定义目录，文件仍落在同名子目录下；
      ③ 两者都不可用时退化为下载。 */
-  var RECORD_DIR = {archive: "课堂记录", answers: "答题记录", roster: "名单记录", checkin: "签到记录"};
+  var RECORD_DIR = {archive: "课堂记录", answers: "答题记录", roster: "名单记录", checkin: "签到记录", danmaku: "弹幕记录"};
 
   function recordRootLabel(){
     if(state.recordRoot) return "自定义目录：" + esc(state.recordRoot.name || "已选择");
-    if(state.apiWrite === true) return "项目内（<code>课堂记录/</code>、<code>答题记录/</code>、<code>名单记录/</code>）";
+    if(state.apiWrite === true) return "项目内（<code>课堂记录/</code>、<code>答题记录/</code>、<code>签到记录/</code>、<code>弹幕记录/</code>、<code>名单记录/</code>）";
     return "项目内（未检测到本地服务，写入时会要求选择一次目录；建议用 <code>启动演示.cmd</code> 打开）";
   }
   function refreshRecordState(){
@@ -772,8 +772,7 @@
       else if(a === "dmToggle") toggleDanmaku();
       else if(a === "cfDmSend"){
         var dmf = byId("cfDanmakuText");
-        if(!dmf || !dmf.value.trim()){ toast("请输入弹幕内容", "warn"); }
-        else { shoot(dmf.value.trim()); dmf.value = ""; dmf.focus(); }
+        if(dmf) sendDanmakuShared(dmf.value, dmf);
       }
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "liveRetry") retryLiveSync();
@@ -829,16 +828,9 @@
       else if(a === "import") openImport();
       else if(a === "reload") loadFromRepo(false).catch(function(){});
       else if(a === "rebind") toggleRecordRoot();
-      else if(a === "send"){
-        var input = byId("cfDanmakuText");
-        if(input && input.value.trim()){ shoot(input.value.trim()); input.value = ""; input.focus(); }
-        else toast("请输入弹幕内容", "warn");
-      }
-      else if(a === "stop"){
-        var dockBtn = document.querySelector('#cfDock [data-cf="danmaku"]');
-        closeModal();
-        toggleDanmaku(dockBtn);
-      }
+      else if(a === "dmStats") openDanmakuStatsPanel();
+      else if(a === "dmStatsRun") runDanmakuStats();
+      else if(a === "dmStatsSave") saveDanmakuStats();
       else if(a === "clear"){
         if(confirm("确定清空本机名单吗？仓库中的 JSON 文件不会被删除。")){
           state.roster.学生 = [];
@@ -1698,6 +1690,7 @@
       ' <button type="button" class="cf-btn ghost" data-cf-modal="liveSwitch">切换身份</button></div>' +
       '<div class="cf-archive-bar"><button type="button" class="cf-btn ghost" data-cf-modal="overall">全班答题总览</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="checkinOpen">课堂签到</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="dmStats">有效弹幕统计</button>' +
       '<button type="button" class="cf-btn ghost" data-cf-modal="changeCode">修改教师口令</button>' +
       '<button type="button" class="cf-btn" data-cf-modal="archiveOpen">结束课堂并归档</button>' +
       '<span class="cf-sub">把本节课的名单、弹幕、题目、答卷与统计摘要写入仓库 data/classroom/</span></div>' +
@@ -2431,6 +2424,165 @@
       return {questions: qs, answers: r[2] || []};
     });
   }
+  /* ================= 有效弹幕统计 =================
+     规则：同一位学生（按昵称）在任意 m 分钟滑动窗口内发送的弹幕达到 n 条及以上时，
+     该窗口内的弹幕计为「有效弹幕」；按学生统计有效弹幕数（已隐藏的弹幕不计）。
+     统计结果可保存为 Excel（弹幕记录/有效弹幕统计-<课堂号>.xlsx）。 */
+  var danmakuStats = {room: "", m: 5, n: 3, rows: [], at: "", total: 0};
+
+  /* 纯函数：rows 为弹幕数组（nickname / created_at / visible），m 分钟、n 条。
+     返回 [{name, valid, total}]，按有效弹幕数降序（相同则按弹幕总数降序、姓名升序）。 */
+  function danmakuEffectiveStats(rows, m, n){
+    var win = Math.max(1, parseInt(m, 10) || 0) * 60000;
+    var need = Math.max(1, parseInt(n, 10) || 0);
+    var groups = {}, order = [];
+    (rows || []).forEach(function(r){
+      if(!r || r.visible === false) return;
+      var name = trim(r.nickname) || "匿名";
+      var t = Date.parse(r.created_at);
+      if(isNaN(t)) return;
+      if(!groups[name]){ groups[name] = []; order.push(name); }
+      groups[name].push(t);
+    });
+    var out = [];
+    order.forEach(function(name){
+      var ts = groups[name].sort(function(a, b){ return a - b; });
+      var mark = [];
+      for(var i = 0; i < ts.length; i++){
+        var j = i;
+        while(j < ts.length && ts[j] - ts[i] <= win) j++;
+        if(j - i >= need){
+          for(var k = i; k < j; k++) mark[k] = true;
+        }
+      }
+      var valid = 0;
+      for(var x = 0; x < mark.length; x++){ if(mark[x]) valid++; }
+      out.push({name: name, valid: valid, total: ts.length});
+    });
+    out.sort(function(a, b){
+      if(b.valid !== a.valid) return b.valid - a.valid;
+      if(b.total !== a.total) return b.total - a.total;
+      return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+    });
+    return out;
+  }
+
+  /* 拉取全部弹幕（fetchDanmaku 单次最多 100 条，按 id 递增循环取完） */
+  function fetchAllDanmaku(){
+    if(!hasCloud() || typeof cloud().fetchDanmaku !== "function") return Promise.reject(new Error("当前数据层不支持弹幕读取"));
+    var out = [], since = 0, guard = 0;
+    function step(){
+      return cloud().fetchDanmaku(since, 100).then(function(rows){
+        rows = rows || [];
+        rows.forEach(function(r){
+          out.push(r);
+          var id = parseInt(r && r.id, 10);
+          if(id > since) since = id;
+        });
+        if(rows.length >= 100 && ++guard < 200) return step();
+        return out;
+      });
+    }
+    return step();
+  }
+
+  function readDmStatParams(){
+    var mEl = byId("cfDmStatM"), nEl = byId("cfDmStatN");
+    var m = parseInt(mEl && mEl.value, 10); if(!(m >= 1)) m = 5; if(m > 120) m = 120;
+    var n = parseInt(nEl && nEl.value, 10); if(!(n >= 1)) n = 3; if(n > 50) n = 50;
+    return {m: m, n: n};
+  }
+
+  /* 有效弹幕统计 Excel：单表（标题 / 规则 / 统计时间 / 发言人数 / 明细：序号、姓名、有效弹幕数、弹幕总数） */
+  function buildDanmakuXlsx(XLSX, room, m, n, list, at){
+    var wb = XLSX.utils.book_new();
+    var rows = [
+      ["有效弹幕统计（课堂 " + room + "）"],
+      ["规则：同一位学生在任意 " + m + " 分钟内发送的弹幕达到 " + n + " 条及以上时，该时间段内的弹幕计为有效弹幕（已隐藏的弹幕不计）"],
+      ["统计时间", fmtDateTime(at), "发言人数", (list || []).length],
+      [],
+      ["序号", "姓名", "有效弹幕数", "弹幕总数"]
+    ];
+    (list || []).forEach(function(x, i){ rows.push([i + 1, x.name, x.valid, x.total]); });
+    if(!list || !list.length) rows.push(["", "（暂无弹幕）", 0, 0]);
+    var ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = [{wch: 6}, {wch: 20}, {wch: 12}, {wch: 10}];
+    XLSX.utils.book_append_sheet(wb, ws, "有效弹幕统计");
+    return XLSX.write(wb, {bookType: "xlsx", type: "base64"});
+  }
+
+  function openDanmakuStatsPanel(){
+    var id = liveIdentity() || {};
+    var room = id.room || (state.live && state.live.room) || "ISAD";
+    danmakuStats.room = room;
+    var body =
+      '<p class="cf-sub">规则：同一位学生在任意 <b>m</b> 分钟内发送的弹幕达到 <b>n</b> 条及以上时，该时间段内的弹幕计为有效弹幕，按学生姓名统计有效弹幕数（已隐藏的弹幕不计）。统计结果可保存为 Excel 到项目内「弹幕记录/」。</p>' +
+      '<div class="cf-dmstat-set">' +
+        '<label>时间窗口 m（分钟）<input type="number" id="cfDmStatM" min="1" max="120" step="1" value="' + danmakuStats.m + '"></label>' +
+        '<label>最少条数 n（条）<input type="number" id="cfDmStatN" min="1" max="50" step="1" value="' + danmakuStats.n + '"></label>' +
+        '<button type="button" class="cf-btn" data-cf-modal="dmStatsRun">统计</button>' +
+        '<button type="button" class="cf-btn ghost" data-cf-modal="dmStatsSave">保存到弹幕记录</button>' +
+      '</div>' +
+      '<div id="cfDmStatBody"><div class="cf-empty">点「统计」查看每位学生的有效弹幕数（默认 m=5 分钟、n=3 条）</div></div>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="liveBack">返回教师端</button>' +
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭</button>';
+    openModal("有效弹幕统计", body, foot);
+  }
+
+  function runDanmakuStats(){
+    var box = byId("cfDmStatBody");
+    if(!box) return;
+    var p = readDmStatParams();
+    danmakuStats.m = p.m; danmakuStats.n = p.n; danmakuStats.at = ""; danmakuStats.rows = [];
+    box.innerHTML = '<div class="cf-empty">正在汇总弹幕…</div>';
+    fetchAllDanmaku().then(function(rows){
+      var list = danmakuEffectiveStats(rows, p.m, p.n);
+      danmakuStats.rows = list;
+      danmakuStats.total = (rows || []).length;
+      danmakuStats.at = new Date().toISOString();
+      var people = list.filter(function(x){ return x.valid > 0; }).length;
+      var validSum = list.reduce(function(s, x){ return s + x.valid; }, 0);
+      var html = '<p class="cf-sub">共 ' + (rows || []).length + ' 条弹幕 · ' + list.length + ' 人发言 · ' + people +
+        ' 人有效 · 有效弹幕合计 ' + validSum + ' 条（任意 ' + p.m + ' 分钟内 ≥ ' + p.n + ' 条）</p>';
+      if(!list.length){
+        html += '<div class="cf-empty">暂无弹幕</div>';
+      } else {
+        html += '<div class="cf-table-scroll"><table class="cf-table"><thead><tr><th>序号</th><th>姓名</th><th>有效弹幕数</th><th>弹幕总数</th></tr></thead><tbody>' +
+          list.map(function(x, i){
+            return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td><b>' + x.valid + '</b></td><td>' + x.total + '</td></tr>';
+          }).join("") + '</tbody></table></div>';
+      }
+      box.innerHTML = html;
+    }).catch(function(err){
+      box.innerHTML = '<div class="cf-empty">读取弹幕失败：' + esc((err && err.message) || "未知错误") + '</div>';
+    });
+  }
+
+  function saveDanmakuStats(){
+    if(!danmakuStats.at){ toast("请先点「统计」", "warn"); return; }
+    var p = readDmStatParams();
+    if(p.m !== danmakuStats.m || p.n !== danmakuStats.n){ toast("参数已修改，请先重新点「统计」", "warn"); return; }
+    var room = (liveIdentity() || {}).room || danmakuStats.room || "ISAD";
+    var ready = (state.apiWrite === true) ? Promise.resolve(true) : ensureRecordRoot();
+    ready.then(function(ok){
+      if(!ok){ openSaveHelp("弹幕记录"); return; }
+      return loadXlsxLib().then(function(XLSX){
+        var b64 = buildDanmakuXlsx(XLSX, room, danmakuStats.m, danmakuStats.n, danmakuStats.rows, danmakuStats.at);
+        var fileName = "有效弹幕统计-" + room + ".xlsx";
+        var files = {};
+        files[fileName] = {__b64: b64};
+        return writeRecords(RECORD_DIR.danmaku, files).then(function(res){
+          var validSum = danmakuStats.rows.reduce(function(s, x){ return s + x.valid; }, 0);
+          toast("已保存 " + res.target + "/" + fileName + "（" + danmakuStats.rows.length + " 人 · 有效弹幕 " + validSum + " 条）");
+        });
+      });
+    }).catch(function(err){
+      if(err && err.code === "NO_CHANNEL"){ openSaveHelp("弹幕记录"); return; }
+      toast("写入失败：" + (err.message || ""), "warn");
+    });
+  }
+
   /* 全班答题总览：每人一行（答对 / 已答 / 正确率），并按答对数排序 */
   function openOverallPanel(){
     openModal("全班答题总览", '<div class="cf-empty">正在汇总全部作答…</div>',
@@ -2499,14 +2651,27 @@
     var f = byId("cfLiveDmText");
     f.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); sendLive(); } });
   }
-  function sendLive(){
-    var f = byId("cfLiveDmText");
-    if(!f || !f.value.trim()){ toast("请输入弹幕内容", "warn"); return; }
-    var text = f.value.trim();
+  /* 发送弹幕（学生端互动面板与教师端「弹幕」面板共用）：提交到课堂数据层，
+     成功后记入已见集合、本机飘屏，并刷新教师端弹幕列表。
+     旧版教师端弹幕面板只在本机 shoot()、没有上传，导致学生端看不到教师弹幕。 */
+  function sendDanmakuShared(rawText, input){
+    var text = String(rawText == null ? "" : rawText).trim();
+    if(!text){ toast("请输入弹幕内容", "warn"); return; }
+    if(!hasCloud() || typeof cloud().sendDanmaku !== "function"){ toast("互动模块未加载", "warn"); return; }
+    var id = liveIdentity();
+    if(!id){ toast("请先选择身份进入课堂", "warn"); return; }
     cloud().sendDanmaku(text).then(function(rows){
       (rows || []).forEach(function(r){ if(r && r.id !== undefined) state.live.seenDm[r.id] = true; });
-      f.value = ""; shoot(text); f.focus();
-    }).catch(function(err){ toast(err.message, "warn"); });
+      if(input) input.value = "";
+      shoot(text);
+      if(byId("cfLiveDmList")) refreshTeacherList();
+      if(input && input.focus) input.focus();
+    }).catch(function(err){ toast((err && err.message) || "弹幕发送失败", "warn"); });
+  }
+  function sendLive(){
+    var f = byId("cfLiveDmText");
+    if(!f) return;
+    sendDanmakuShared(f.value, f);
   }
   /* 学生端：一题一次作答。已答记录存本机，刷新页面后仍保持不可重复作答；
      统计侧仍按昵称去重作为兜底（跨设备重复提交无法仅靠前端拦截）。 */
@@ -2735,6 +2900,7 @@
     state.live.submitted = {}; state.live.dmList = []; state.live.questions = [];
     state.live.multiPicks = {}; state.live.stuQuestions = []; state.live.subjDrafts = {};
     state.live.fails = 0; state.live.room = "";
+    danmakuStats.at = ""; danmakuStats.rows = []; danmakuStats.total = 0;
     state.checkin = {active:false, date:"", session:1, openedAt:null, records:[]};
     var qbox = byId("cfLiveQuestions");
     if(qbox) qbox.innerHTML = '<div class="cf-empty">等待教师发布题目…</div>';
@@ -3125,7 +3291,7 @@
   }
   function openDanmakuPanel(){
     var body =
-      '<p class="cf-sub">弹幕仅在本机飘屏显示，不上传、不共享。可在下方开关弹幕，或输入内容发送。</p>' +
+      '<p class="cf-sub">弹幕会实时同步到课堂（约 2 秒）：教师发的弹幕学生端可以飘屏看到，学生在互动面板发的弹幕也会显示在教师端。下方开关只控制本机是否飘屏显示。</p>' +
       '<div class="cf-dm-row">' +
         '<span class="cf-dm-state" id="cfDmState">当前：' + (state.danmakuOn ? "已开启" : "已关闭") + '</span>' +
         '<button type="button" class="cf-btn ghost" id="cfDmToggle" data-cf-modal="dmToggle">' + (state.danmakuOn ? "关闭弹幕" : "开启弹幕") + '</button>' +
@@ -3137,33 +3303,10 @@
     var f = byId("cfDanmakuText");
     if(f){
       f.addEventListener("keydown", function(e){
-        if(e.key === "Enter"){
-          e.preventDefault();
-          if(f.value.trim()){ shoot(f.value.trim()); f.value = ""; f.focus(); }
-          else toast("请输入弹幕内容", "warn");
-        }
+        if(e.key === "Enter"){ e.preventDefault(); sendDanmakuShared(f.value, f); }
       });
     }
   }
-  function openDanmakuInput(){
-    var body =
-      '<p class="cf-sub">弹幕仅在本机显示，不上传、不共享。输入内容后点击发送。</p>' +
-      '<label class="cf-field"><span>弹幕内容</span><input id="cfDanmakuText" type="text" maxlength="60" placeholder="例如：这道题我选 B，对吗？"></label>';
-    var foot =
-      '<button type="button" class="cf-btn" data-cf-modal="send">发送弹幕</button>' +
-      '<button type="button" class="cf-btn ghost" data-cf-modal="stop">关闭弹幕</button>' +
-      '<button type="button" class="cf-btn ghost" data-cf-modal="close">关闭面板</button>';
-    openModal("课堂弹幕", body, foot);
-    var f = byId("cfDanmakuText");
-    f.addEventListener("keydown", function(e){
-      if(e.key === "Enter"){
-        e.preventDefault();
-        if(f.value.trim()){ shoot(f.value.trim()); f.value = ""; f.focus(); }
-        else toast("请输入弹幕内容", "warn");
-      }
-    });
-  }
-
   /* ---------------- 练习入口 ---------------- */
   function openPractice(){
     var titles = [
@@ -3455,6 +3598,7 @@
     /* 供课堂主页按钮调用：打开互动（无身份先弹身份选择）；切换身份先清空当前身份 */
     openLive: function(){ if(liveIdentity()) openLivePanel(); else openLiveEntry(); },
     switchIdentity: function(){ if(!hasCloud()) return; cloud().clearIdentity(); stopLiveSync(); openLiveEntry(); },
+    danmakuEffectiveStats: danmakuEffectiveStats,
     takeFresh: takeFresh
   };
 })();

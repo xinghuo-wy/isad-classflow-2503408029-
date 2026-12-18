@@ -319,7 +319,7 @@ function isLoopback(req){
 api["POST /api/write"] = function(req, body){
   if(!isLoopback(req)) throw new Error("仅教师本机（localhost）可写入本地目录");
   var folder = trim(body.folder);
-  var ALLOWED = ["课堂记录", "答题记录", "签到记录", "名单记录"];
+  var ALLOWED = ["课堂记录", "答题记录", "签到记录", "弹幕记录", "名单记录"];
   if(ALLOWED.indexOf(folder) < 0) throw new Error("不允许写入该目录：" + folder);
   var files = body.files || {};
   var count = 0, failed = [];
